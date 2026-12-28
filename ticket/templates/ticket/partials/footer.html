@@ -6,10 +6,12 @@
         <a class="logo-box" href="{% url 'home' %}"><img src="{% static 'images/brand/meroticket-logo.svg' %}" alt="{{ siteinfo.site_name|default:'MeroTicket' }}"></a>
         <p class="about">From concerts and comedy shows to festivals and cultural events, {{ siteinfo.site_name|default:"Mero Tickets" }} makes discovering and booking events across Nepal easy.</p>
         <div class="social">
-          <a class="fb" href="{{ siteinfo.facebook_url|default:'#' }}" target="_blank" rel="noopener" aria-label="Facebook"><i class="bi bi-facebook"></i></a>
-          <a class="ig" href="{{ siteinfo.instagram_url|default:'#' }}" target="_blank" rel="noopener" aria-label="Instagram"><i class="bi bi-instagram"></i></a>
-          <a class="x" href="{{ siteinfo.twitter_url|default:"#" }}" target="_blank" rel="noopener" aria-label="X"><i class="bi bi-twitter-x"></i></a>
-          <a class="wa" href="{% if siteinfo.phone_number %}https://wa.me/977{{ siteinfo.phone_number|cut:' '|cut:'-' }}{% else %}#{% endif %}" target="_blank" rel="noopener" aria-label="WhatsApp"><i class="bi bi-whatsapp"></i></a>
+          {# Each icon shows only when its link is set in Admin > Site settings #}
+          {% if siteinfo.facebook_url %}<a class="fb" href="{{ siteinfo.facebook_url }}" target="_blank" rel="noopener" aria-label="Facebook"><i class="bi bi-facebook"></i></a>{% endif %}
+          {% if siteinfo.instagram_url %}<a class="ig" href="{{ siteinfo.instagram_url }}" target="_blank" rel="noopener" aria-label="Instagram"><i class="bi bi-instagram"></i></a>{% endif %}
+          {% if siteinfo.tiktok_url %}<a class="tt" href="{{ siteinfo.tiktok_url }}" target="_blank" rel="noopener" aria-label="TikTok"><i class="bi bi-tiktok"></i></a>{% endif %}
+          {% if siteinfo.twitter_url %}<a class="x" href="{{ siteinfo.twitter_url }}" target="_blank" rel="noopener" aria-label="X"><i class="bi bi-twitter-x"></i></a>{% endif %}
+          {% if siteinfo.phone_number %}<a class="wa" href="https://wa.me/977{{ siteinfo.phone_number|cut:' '|cut:'-' }}" target="_blank" rel="noopener" aria-label="WhatsApp"><i class="bi bi-whatsapp"></i></a>{% endif %}
         </div>
       </div>
       <div class="col-6 col-lg-3 offset-lg-1">

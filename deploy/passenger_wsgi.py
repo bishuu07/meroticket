@@ -1,7 +1,9 @@
 """cPanel (Passenger) entry point.
 
-Copy this file to the Python app's root folder (/home/merotic1/meroticket/passenger_wsgi.py).
-It loads the project cloned from GitHub at APP_DIR, whose .env holds the production settings.
+Live setup: the git clone /home/merotic1/meroticket-app IS the cPanel Python App root.
+cPanel overwrites passenger_wsgi.py when the app is created or changed - put this one back with:
+    cp ~/meroticket-app/deploy/passenger_wsgi.py ~/meroticket-app/passenger_wsgi.py
+The settings come from APP_DIR/.env.
 """
 import os
 import sys
