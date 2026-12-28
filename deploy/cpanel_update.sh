@@ -9,12 +9,14 @@ if [ -z "${PASSENGER_ROOT:-}" ]; then
   if [ -f "$APP_DIR/passenger_wsgi.py" ]; then PASSENGER_ROOT="$APP_DIR"; else PASSENGER_ROOT="$HOME/meroticket"; fi
 fi
 # cPanel names the virtualenv after the app root: ~/virtualenv/<app root>/<python version>/
-VENV="${VENV:-$(ls -d "$HOME/virtualenv/$(basename "$APP_DIR")"/*/ "$HOME"/virtualenv/meroticket/*/ 2>/dev/null | head -1)}"
+# (|| true: a missing folder must not stop the script - "set -e" + pipefail would quit silently)
+VENV="${VENV:-$( { ls -d "$HOME/virtualenv/$(basename "$APP_DIR")"/*/ "$HOME"/virtualenv/meroticket/*/ 2>/dev/null || true; } | head -1)}"
 VENV="${VENV%/}"
 
 if [ -z "$VENV" ] || [ ! -f "$VENV/bin/activate" ]; then
   echo "Virtualenv not found. Run with VENV=/home/merotic1/virtualenv/meroticket/3.11 bash $0"; exit 1
 fi
+echo "App: $APP_DIR | Python env: $VENV | Restart file: $PASSENGER_ROOT/tmp/restart.txt"
 cd "$APP_DIR"
 # shellcheck disable=SC1091
 source "$VENV/bin/activate"
