@@ -73,14 +73,16 @@
         <div class="small">Please read our <a href="{% url 'page' 'refund-policy' %}">Refund policy</a> and <a href="{% url 'terms' %}">Terms &amp; Conditions</a> before booking.</div>
       </div>
       {% if event.is_bookable and ticket_types %}
+      {% if phases %}{# only shown when the price really changes over time #}
       <!-- Ticket phase -->
       <div class="fw-bold mt-4 mb-2" style="color:#1f3b57">TICKET PHASE</div>
       <div class="phase-tabs">
         {% for p in phases %}<div class="{% if p.state == 'Active' %}active{% endif %}"><b>{{ p.name }}</b><small>{{ p.state }}</small>{% if p.starts and p.state == 'Upcoming' %}<span class="when">from {{ p.starts|date:"M d" }}</span>{% endif %}</div>{% endfor %}
       </div>
-      {% for p in phases %}{% if p.state == 'Active' %}
-        <div class="phase-note"><i class="bi bi-star me-1" style="color:#e8860c"></i><span class="hl">{{ p.name }} Tickets Are Available !!</span> &nbsp;<b>{% if p.name == 'Early Bird' %}Grab your tickets at the lowest price. Limited seats only.{% elif p.name == 'Door Sale' %}Last chance — buy now and walk straight in.{% else %}Book now before prices go up.{% endif %}</b>{% if next_phase %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Price changes on <b>{{ next_phase.starts_at|date:"M d, g:i A" }}</b> ({{ next_phase.name }}).</span>{% endif %}</div>
+      {% for p in phases %}{% if p.state == 'Active' and p.name != 'Regular price' %}
+        <div class="phase-note"><i class="bi bi-star me-1" style="color:#e8860c"></i><span class="hl">{{ p.name }} Tickets Are Available !!</span> &nbsp;<b>{% if p.name == 'Early Bird' %}Grab your tickets at the lowest price. Limited seats only.{% elif p.name == 'Door Sale' %}Last chance — buy now and walk straight in.{% else %}Book now before prices go up.{% endif %}</b>{% if next_phase %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Price changes on <b>{{ next_phase.starts_at|date:"M d, g:i A" }}</b> ({{ next_phase.name }}).</span>{% elif p.until %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Early-bird price ends on <b>{{ p.until|date:"M d, g:i A" }}</b>.</span>{% endif %}</div>
       {% endif %}{% endfor %}
+      {% endif %}
 
       <!-- Select tickets -->
       <form id="booking-form" method="post" action="{% url 'cart_add' %}">

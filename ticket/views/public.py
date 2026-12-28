@@ -181,8 +181,10 @@ def event_detail(request, pk, slug=None):
 
 
 def _ticket_phases(event, ticket_types):
-    """Sales phases shown as tabs: the organizer's own price phases, or the default
-    Early Bird → Phase I → Phase II → Door Sale labels when the event has none."""
+    """Sales phases shown as tabs - only what really changes the price:
+    * the organizer's own price phases (Early Bird / Phase 1 / ... with their dates), or
+    * an early-bird price on the tickets: Early Bird -> Regular price, or
+    * nothing (no tabs) when the price never changes."""
     if event.phase_list:
         current = event.current_phase
         out, passed = [], True
@@ -193,29 +195,16 @@ def _ticket_phases(event, ticket_types):
                 state = "Ended" if passed else "Upcoming"
             out.append({"name": phase.name, "state": state, "starts": phase.starts_at})
         return out
-    now = timezone.now()
-    today = timezone.localdate()
-    event_day = timezone.localtime(event.date).date()
     early = [t for t in ticket_types if t.early_bird_price is not None and t.early_bird_until]
-    early_active = any(t.is_early_bird for t in early)
-    early_ended = bool(early) and not early_active
-    door = today >= event_day
-    # Phase II starts in the last 7 days before the event
-    # Exactly one phase is active: Door Sale > Early Bird > Phase II > Phase I
-    if door:
-        early_active = False
-    phase2 = not door and not early_active and (event.date - now) <= timedelta(days=7)
-    phase1 = not (early_active or phase2 or door)
-
-    def state(active, ended):
-        return "Active" if active else ("Ended" if ended else "Upcoming")
-
-    return [
-        {"name": "Early Bird", "state": state(early_active, early_ended or not early)},
-        {"name": "Phase I", "state": state(phase1, (phase2 or door) and not early_active)},
-        {"name": "Phase II", "state": state(phase2, door)},
-        {"name": "Door Sale", "state": state(door, False)},
-    ]
+    if not early:
+        return []
+    running = [t for t in early if t.is_early_bird]
+    if running:
+        ends = min(t.early_bird_until for t in running)  # first moment a price goes up
+        return [{"name": "Early Bird", "state": "Active", "until": ends},
+                {"name": "Regular price", "state": "Upcoming", "starts": ends}]
+    return [{"name": "Early Bird", "state": "Ended"},
+            {"name": "Regular price", "state": "Active"}]
 
 
 def event_redirect(request, pk):

@@ -2089,3 +2089,28 @@ class CommissionAtApprovalTests(Base):
         r = self.client.get(reverse("organizer_events"))
         self.assertContains(r, "10%")
         self.assertContains(r, "agreed for this event")
+
+
+class TicketPhaseTabsTests(Base):
+    """Phase tabs on the event page only show price changes that really happen."""
+
+    def tabs(self):
+        r = self.client.get(self.event.get_absolute_url())
+        return [(p["name"], p["state"]) for p in r.context["phases"]], r
+
+    def test_no_price_change_no_tabs(self):
+        tabs, r = self.tabs()
+        self.assertEqual(tabs, [])
+        self.assertNotContains(r, "TICKET PHASE")
+        self.assertNotContains(r, "Door Sale")
+
+    def test_early_bird_then_regular_price(self):
+        until = timezone.now() + timedelta(days=3)
+        TicketType.objects.filter(pk=self.gold.pk).update(early_bird_price=Decimal("2500"), early_bird_until=until)
+        tabs, r = self.tabs()
+        self.assertEqual(tabs, [("Early Bird", "Active"), ("Regular price", "Upcoming")])
+        self.assertContains(r, "Early-bird price ends on")
+        self.assertNotContains(r, "Phase II")
+        TicketType.objects.filter(pk=self.gold.pk).update(early_bird_until=timezone.now() - timedelta(hours=1))
+        tabs, _ = self.tabs()
+        self.assertEqual(tabs, [("Early Bird", "Ended"), ("Regular price", "Active")])
