@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.forms import PasswordChangeForm, SetPasswordForm
 from django.contrib.auth.models import User
 from django.db.models import Prefetch
 from django.http import JsonResponse
@@ -217,13 +217,19 @@ def wishlist(request):
 
 @login_required
 def account_settings(request):
-    form = PasswordChangeForm(request.user, request.POST or None)
+    # Google-only accounts have no password yet: let them set one (no "old password" to ask for)
+    has_password = request.user.has_usable_password()
+    form_class = PasswordChangeForm if has_password else SetPasswordForm
+    form = form_class(request.user, request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.save()
         update_session_auth_hash(request, user)
-        messages.success(request, "Your password has been changed.")
+        messages.success(request, "Your password has been changed." if has_password else
+                         "Password set. You can now sign in with your email or username and this password, "
+                         "as well as with Google.")
         return redirect("account_settings")
-    return render(request, "ticket/account/settings.html", {"form": form, "tab": "settings"})
+    return render(request, "ticket/account/settings.html",
+                  {"form": form, "tab": "settings", "has_password": has_password})
 
 
 @login_required

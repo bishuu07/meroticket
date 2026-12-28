@@ -3,13 +3,19 @@
 {% block account_content %}
 <h1 class="section-title mb-3">Settings</h1>
 <div class="mt-card mt-card-body" style="max-width:560px">
+  {% if has_password %}
   <h6 class="fw-semibold mb-3">Change password</h6>
+  {% else %}
+  <h6 class="fw-semibold mb-1">Set a password</h6>
+  <p class="small text-muted mb-3">You sign in with Google. Set a password to also sign in with your
+    email{% if user.username != user.email %} or username ({{ user.username }}){% endif %} &ndash; useful on other devices.</p>
+  {% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
-    {% include "auth/_field.html" with field=form.old_password %}
+    {% if has_password %}{% include "auth/_field.html" with field=form.old_password %}{% endif %}
     {% include "auth/_field.html" with field=form.new_password1 %}
     {% include "auth/_field.html" with field=form.new_password2 %}
-    <button class="btn btn-dark">Update password</button>
+    <button class="btn btn-dark">{% if has_password %}Update password{% else %}Set password{% endif %}</button>
   </form>
 </div>
 <div class="mt-card mt-card-body mt-3" style="max-width:560px">

@@ -781,6 +781,29 @@ class GoogleLoginTests(TestCase):
         user.refresh_from_db()
         self.assertTrue(user.check_password("pw12345678!"))
 
+    def test_google_keeps_password_of_superuser(self):
+        # An admin made with createsuperuser never confirms the email; Google must not wipe its password.
+        admin = User.objects.create_superuser("boss", "boss@gmail.com", "Admin-pass-123!")
+        self._callback(self._start(), {"email": "boss@gmail.com", "email_verified": True})
+        admin.refresh_from_db()
+        self.assertEqual(int(self.client.session["_auth_user_id"]), admin.pk)
+        self.assertTrue(admin.check_password("Admin-pass-123!"))
+        self.assertTrue(admin.profile.email_verified)
+        self.assertTrue(Client().login(username="boss", password="Admin-pass-123!"))
+
+    def test_google_only_account_sets_password_in_settings(self):
+        self._callback(self._start(), {"email": "gonly@gmail.com", "email_verified": True})
+        user = User.objects.get(email="gonly@gmail.com")
+        self.assertFalse(user.has_usable_password())
+        r = self.client.get(reverse("account_settings"))
+        self.assertContains(r, "Set a password")
+        self.assertNotContains(r, 'name="old_password"')
+        self.client.post(reverse("account_settings"), {"new_password1": "New-pass-2027!", "new_password2": "New-pass-2027!"})
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("New-pass-2027!"))
+        self.assertIn("_auth_user_id", self.client.session)              # still signed in
+        self.assertContains(self.client.get(reverse("account_settings")), 'name="old_password"')  # now a normal change form
+
     def test_bad_state_rejected(self):
         self._start()
         r = self._callback("wrong", {"email": "x@gmail.com", "email_verified": True})

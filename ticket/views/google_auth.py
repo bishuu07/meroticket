@@ -110,10 +110,11 @@ def google_callback(request):
 
     password_removed = False
     if not user.profile.email_verified:
-        if not created and user.has_usable_password():
+        if not created and user.has_usable_password() and not (user.is_staff or user.is_superuser):
             # Someone set a password on this account without ever proving they own the email -
             # possibly not the real owner. Google just proved ownership, so drop that password
             # (this also signs out every other session). The owner can set one via "Forgot password".
+            # Staff / superusers are skipped: they are created on the server, never by self sign-up.
             user.set_unusable_password()
             user.save(update_fields=["password"])
             password_removed = True
