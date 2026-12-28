@@ -40,3 +40,11 @@ htmlcov/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Server-side database backups made by deploy/cpanel_update.sh
+backups/
+
+# Created by cPanel when the clone itself is the Python App root
+/passenger_wsgi.py
+/public/
+/tmp/

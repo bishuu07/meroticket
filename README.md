@@ -18,17 +18,13 @@ Tests: `python manage.py test ticket`
 | Gate staff | Django user with *staff status* | `/scanner/` |
 | Admin | superuser | `/panel/` (statistics + approvals) and `/admin/` (full management) |
 
-## Deploying to the server
-1. Upload the code **with a `.env`** (production values, `DJANGO_DEBUG=False`, a real random
-   `DJANGO_SECRET_KEY` - the site refuses to start without one).
-   Never commit `.env`, databases or key files; `.gitignore` already excludes them.
-2. `python manage.py migrate`
-3. `python manage.py collectstatic --noinput` (needed for the new CSS/JS)
-4. Cron jobs (cPanel → Cron Jobs):
-   ```
-   */5 * * * *  cd /home/merotic1/meroticket/MeroTicket && python manage.py reconcile_payments
-   0 * * * *    cd /home/merotic1/meroticket/MeroTicket && python manage.py send_event_reminders
-   ```
+## Deploying to the server (cPanel, from GitHub)
+Step-by-step guide: **[deploy/DEPLOY_CPANEL.md](deploy/DEPLOY_CPANEL.md)** (backup, clone, `.env`, migrate,
+switch Passenger, cron jobs, rollback). Updates afterwards: `bash ~/meroticket-app/deploy/cpanel_update.sh`.
+
+- Production settings go in a `.env` next to `manage.py` (template: `.env.example`, live Khalti/FonePay URLs).
+  `DJANGO_DEBUG=False` and a real random `DJANGO_SECRET_KEY` are required.
+- Never commit `.env`, databases or key files; `.gitignore` already excludes them.
 
 ## Payment safety ("money deducted but no ticket")
 - Seats are held for 30 min while the customer pays, so they can't sell out mid-payment.
@@ -42,7 +38,7 @@ Tests: `python manage.py test ticket`
 - Find old "paid but no ticket" orders: `python manage.py reconcile_payments --days 365 --dry-run`
   (then run without `--dry-run` to issue tickets / flag refunds).
 
-On Linux the original paths `/home/merotic1/meroticket/MeroTicket/{media,staticfiles}` are still used automatically.
+On the server set `STATIC_ROOT` / `MEDIA_ROOT` in `.env` (see `.env.example`).
 
 ## Theming
 All colours, radii and fonts are CSS variables at the top of `ticket/static/ticket/css/app.css`.

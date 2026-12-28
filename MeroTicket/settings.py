@@ -246,6 +246,9 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@merot
 if not DEBUG:
     SESSION_COOKIE_SECURE = env_bool("SECURE_COOKIES", True)
     CSRF_COOKIE_SECURE = env_bool("SECURE_COOKIES", True)
+    # Prefer cPanel > Domains > "Force HTTPS Redirect". Turn these on only once HTTPS works everywhere.
+    SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", False)
+    SECURE_HSTS_SECONDS = int(env("SECURE_HSTS_SECONDS", "0"))
 
 
 # ---------------------------------------------------------------------------
