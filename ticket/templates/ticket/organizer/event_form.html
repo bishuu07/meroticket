@@ -1,0 +1,332 @@
+{% extends "ticket/organizer/_base.html" %}
+{% load widget_tweaks %}
+{% block title %}{% if is_new %}Create event{% else %}Edit {{ event.name }}{% endif %}{% endblock %}
+{% block org_content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h1 class="section-title">{% if is_new %}Create event{% else %}{{ event.name }}{% endif %}</h1>
+    {% if event %}<small class="text-muted">Status: <strong>{{ event.get_status_display }}</strong>{% if event.status == 'rejected' and event.rejection_reason %} — {{ event.rejection_reason }}{% endif %}</small>{% endif %}
+  </div>
+  {% if event %}<a href="{{ event.get_absolute_url }}" target="_blank" class="btn btn-sm btn-outline-dark"><i class="bi bi-eye"></i> Preview</a>{% endif %}
+</div>
+
+{# Commission is set by the super admin (read-only here) #}
+<div class="alert alert-info small d-flex align-items-center gap-2 mb-3">
+  <i class="bi bi-percent"></i>
+  <span>MeroTicket commission for this event: <strong>{% if event %}{{ event.effective_commission|floatformat:-2 }}{% else %}{{ request.organizer.effective_commission|floatformat:-2 }}{% endif %}%</strong> of each ticket price.
+    Set by the MeroTicket admin; contact us if you need a different rate.</span>
+</div>
+
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+
+  <div class="mt-card mt-card-body mb-3">
+    <h6 class="fw-semibold mb-3">Event details</h6>
+    <div class="row g-3">
+      <div class="col-md-8">{% include "auth/_field.html" with field=form.name wrap="" %}</div>
+      <div class="col-md-4">
+        <label class="form-label" for="id_category">Category</label>
+        {% render_field form.category class="form-select" %}{{ form.category.errors }}
+      </div>
+      <div class="col-12">{% include "auth/_field.html" with field=form.description wrap="" %}</div>
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.date wrap="" %}</div>
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.end_date wrap="" %}</div>
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.location wrap="" placeholder="Venue name and address" %}</div>
+      <div class="col-md-3">{% include "auth/_field.html" with field=form.city wrap="" %}</div>
+      <div class="col-md-3">{% include "auth/_field.html" with field=form.map_url wrap="" placeholder="Google Maps link" %}</div>
+      <div class="col-md-6">
+        <label class="form-label" for="id_image">Banner image {% if event.image %}<a href="{{ event.image.url }}" target="_blank" class="small text-accent">(current)</a>{% endif %}</label>
+        <input type="file" name="image" id="id_image" accept="image/*" class="form-control {% if form.image.errors %}is-invalid{% endif %}">
+        <div class="img-size-hint">
+          <i class="bi bi-aspect-ratio"></i>
+          <div><b>Recommended: square, 4 × 4 inches at 300 DPI</b> (1200 × 1200 px). JPG or PNG, under 2 MB.<br>
+            Keep the artist, title and date in the <b>middle</b> &ndash; the edges are trimmed slightly on some screens.
+            Tall phone posters (9:16) get cropped a lot.</div>
+        </div>
+        <div class="img-check small" id="image-check" aria-live="polite"></div>
+        {{ form.image.errors }}
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="id_gallery">Gallery images (multiple)</label>
+        <input type="file" name="gallery" id="id_gallery" accept="image/*" class="form-control" multiple>
+        <div class="img-size-hint">
+          <i class="bi bi-images"></i>
+          <div><b>Recommended: 4 × 3 inches (landscape) or 4 × 4 inches (square) at 300 DPI</b>
+            (1200 × 900 px or 1200 × 1200 px). Any shape works &ndash; gallery photos are shown whole, not cropped.
+            Under 2 MB each.</div>
+        </div>
+        <div class="img-check small" id="gallery-check" aria-live="polite"></div>
+      </div>
+      <div class="col-12">{% include "auth/_field.html" with field=form.terms wrap="" show_help=1 %}</div>
+      <div class="col-md-6">
+        <label class="form-label" for="{{ form.refund_policy.id_for_label }}">{{ form.refund_policy.label }}</label>
+        {% render_field form.refund_policy class="form-select" %}{{ form.refund_policy.errors }}
+        <div class="form-text">Shown to buyers before they pay. Each booking keeps the rule it was bought under.
+          Cancelled events are always refundable.</div>
+      </div>
+      <div class="col-md-3" id="refund-days-wrap">{% include "auth/_field.html" with field=form.refund_days wrap="" %}</div>
+      <div class="col-md-3 d-flex align-items-center">
+        <div class="form-check mt-md-4">{% render_field form.allow_transfers class="form-check-input" %}
+          <label class="form-check-label" for="{{ form.allow_transfers.id_for_label }}">{{ form.allow_transfers.label }}</label>
+          <div class="form-text">{{ form.allow_transfers.help_text }}</div></div>
+      </div>
+      {% if event and event.pk and has_sales %}
+      <div class="col-12">
+        <div class="border rounded p-3 bg-light">
+          <div class="fw-semibold small mb-1"><i class="bi bi-calendar2-week me-1"></i> Changing the date, time or venue?</div>
+          <p class="small text-muted mb-2">Ticket holders are emailed automatically when you save a new date/time or venue.
+            Their tickets stay valid and the entry times move with the event.</p>
+          {% include "auth/_field.html" with field=form.change_message wrap="" %}
+          <div class="form-check mt-2">{% render_field form.offer_refunds class="form-check-input" %}
+            <label class="form-check-label small" for="{{ form.offer_refunds.id_for_label }}">{{ form.offer_refunds.label }}</label></div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% if event.images.all %}
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        {% for img in event.images.all %}
+          <div class="position-relative">
+            <img src="{{ img.image.url }}" alt="" class="rounded object-cover" style="width:96px;height:72px">
+            <button type="submit" form="del-img-{{ img.pk }}" class="btn btn-sm btn-danger position-absolute top-0 end-0 p-0 px-1" title="Remove">×</button>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="mt-card mt-card-body mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <h6 class="fw-semibold mb-0">Ticket types & seat allocation</h6>
+      <button type="button" class="btn btn-sm btn-outline-dark" id="add-tt"><i class="bi bi-plus"></i> Add ticket type</button>
+    </div>
+    <p class="small text-muted">e.g. General, VIP, Gold. “Seats available” is how many can still be sold. Want Early Bird / Phase 1 / Phase 2 / Door Sale prices? Use the <b>Price phases</b> table below.</p>
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<div class="alert alert-danger small">{{ formset.non_form_errors }}</div>{% endif %}
+    <div id="tt-forms">
+      {% for f in formset %}{% include "ticket/organizer/_tt_form.html" %}{% endfor %}
+    </div>
+    <template id="tt-empty">{% with f=formset.empty_form %}{% include "ticket/organizer/_tt_form.html" %}{% endwith %}</template>
+  </div>
+
+  <div class="mt-card mt-card-body mb-3" id="phases-card">
+    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+      <h6 class="fw-semibold mb-0">Price phases <span class="text-muted fw-normal small">(optional)</span></h6>
+      <div class="d-flex gap-2 flex-wrap">
+        <button type="button" class="btn btn-sm btn-primary" id="ph-quick"><i class="bi bi-magic"></i> Early Bird → Phase 1 → Phase 2 → Door Sale</button>
+        <button type="button" class="btn btn-sm btn-outline-dark" id="ph-add"><i class="bi bi-plus"></i> Add phase</button>
+      </div>
+    </div>
+    <p class="small text-muted mb-3">Each phase starts on its date and runs until the next phase starts. Before the first date, the first phase's price is used.
+      All phases share the same seats. Leave this empty to use the normal price on each ticket.</p>
+    {% if phase_errors %}<div class="alert alert-danger small py-2 mb-3"><ul class="mb-0 ps-3">{% for e in phase_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+    <input type="hidden" name="ph-TOTAL" id="ph-total" value="0">
+    <div class="table-responsive" id="ph-wrap" hidden>
+      <table class="table table-sm align-middle phase-grid mb-0">
+        <thead><tr id="ph-head"><th class="ph-name">Phase</th><th class="ph-start">Starts on</th><th class="ph-del"></th></tr></thead>
+        <tbody id="ph-body"></tbody>
+      </table>
+    </div>
+    <div id="ph-empty" class="small text-muted"><i class="bi bi-tags me-1"></i>No price phases. Click the yellow button to add Early Bird, Phase 1, Phase 2 and Door Sale in one go.</div>
+  </div>
+
+  <div class="d-flex gap-2 flex-wrap">
+    {% if is_new or event.status == 'draft' or event.status == 'rejected' %}
+      <button name="save" class="btn btn-outline-dark">Save draft</button>
+      <button name="submit" class="btn btn-primary">Submit for approval</button>
+    {% else %}
+      <button name="save" class="btn btn-primary">Save changes</button>
+    {% endif %}
+  </div>
+</form>
+
+{% for img in event.images.all %}
+<form id="del-img-{{ img.pk }}" method="post" action="{% url 'organizer_event_image_delete' event.pk img.pk %}" data-confirm="Remove this image?">{% csrf_token %}</form>
+{% endfor %}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {  // "days before" only matters for the "until N days before" rule
+  const sel = document.getElementById("{{ form.refund_policy.id_for_label }}"), wrap = document.getElementById("refund-days-wrap");
+  if (!sel || !wrap) return;
+  const sync = function () { wrap.style.display = sel.value === "until_days" ? "" : "none"; };
+  sel.addEventListener("change", sync); sync();
+})();
+</script>
+<script>
+(function () {
+  // Live size check for the banner / gallery images the organizer picks
+  function readSize(file) {
+    return new Promise(function (resolve) {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { resolve({ w: img.naturalWidth, h: img.naturalHeight }); URL.revokeObjectURL(url); };
+      img.onerror = function () { resolve(null); URL.revokeObjectURL(url); };
+      img.src = url;
+    });
+  }
+  const mb = (b) => (b / 1048576).toFixed(1) + " MB";
+  const inches = (px) => (px / 300).toFixed(1);
+  function say(el, kind, html) { el.className = "img-check small " + kind; el.innerHTML = html; }
+
+  const banner = document.getElementById("id_image"), bannerOut = document.getElementById("image-check");
+  if (banner) banner.addEventListener("change", async function () {
+    const f = banner.files && banner.files[0];
+    if (!f) { bannerOut.innerHTML = ""; return; }
+    const s = await readSize(f);
+    if (!s || !s.w) { say(bannerOut, "warn", "Couldn't read this image &ndash; use a JPG or PNG."); return; }
+    const ratio = s.w / s.h, info = `Your image: ${s.w} × ${s.h} px (${inches(s.w)} × ${inches(s.h)} in at 300 DPI), ${mb(f.size)}.`;
+    const tips = [];
+    if (ratio < 0.8) tips.push("It is <b>tall</b> (portrait) &ndash; the top and bottom will be cropped. A square image looks best.");
+    else if (ratio > 1.4) tips.push("It is <b>wide</b> &ndash; the left and right sides will be cropped. A square image looks best.");
+    if (Math.min(s.w, s.h) < 800) tips.push("It is <b>small</b> and may look blurry &ndash; use at least 1200 × 1200 px (4 × 4 in at 300 DPI).");
+    if (f.size > 2 * 1048576) tips.push("The file is large &ndash; it will load slowly on phones. Try to keep it under 2 MB.");
+    say(bannerOut, tips.length ? "warn" : "ok", tips.length ? info + "<br>" + tips.join("<br>")
+                                                     : info + " <b>Good size and shape.</b>");
+  });
+
+  const gallery = document.getElementById("id_gallery"), galleryOut = document.getElementById("gallery-check");
+  if (gallery) gallery.addEventListener("change", async function () {
+    const files = Array.prototype.slice.call(gallery.files || []);
+    if (!files.length) { galleryOut.innerHTML = ""; return; }
+    const sizes = await Promise.all(files.map(readSize));
+    const unreadable = sizes.filter(s => !s || !s.w).length;
+    const small = sizes.filter(s => s && s.w && Math.min(s.w, s.h) < 600).length;
+    const big = files.filter(f => f.size > 2 * 1048576).length;
+    const tips = [];
+    if (unreadable) tips.push(`${unreadable} file${unreadable > 1 ? "s" : ""} could not be read as an image &ndash; use JPG or PNG.`);
+    if (small) tips.push(`${small} image${small > 1 ? "s are" : " is"} small and may look blurry (use at least 1200 px wide).`);
+    if (big) tips.push(`${big} file${big > 1 ? "s are" : " is"} over 2 MB and will load slowly on phones.`);
+    say(galleryOut, tips.length ? "warn" : "ok", `${files.length} image${files.length > 1 ? "s" : ""} selected.` +
+        (tips.length ? "<br>" + tips.join("<br>") : " <b>All good.</b>"));
+  });
+})();
+</script>
+{{ phase_rows|json_script:"phase-init" }}
+<script>
+(function () {
+  const ttForms = document.getElementById("tt-forms");
+  const head = document.getElementById("ph-head");
+  const body = document.getElementById("ph-body");
+  const total = document.getElementById("ph-total");
+  const wrap = document.getElementById("ph-wrap");
+  const empty = document.getElementById("ph-empty");
+  let nextRow = 0;
+
+  // ---- ticket type cards -> one price column each --------------------------
+  function cards() {
+    return Array.from(ttForms.querySelectorAll(".tt-edit")).map(function (el) {
+      const nameInput = el.querySelector('input[name$="-name"]');
+      const del = el.querySelector('input[name$="-DELETE"]');
+      return { k: nameInput.name.split("-")[1], name: nameInput.value.trim(), deleted: !!(del && del.checked) };
+    });
+  }
+  function priceCell(row, k, value) {
+    const td = document.createElement("td");
+    td.dataset.k = k;
+    td.className = "ph-price";
+    td.innerHTML = '<div class="input-group input-group-sm"><span class="input-group-text">Rs</span>' +
+      '<input type="number" min="0" step="0.01" class="form-control" name="ph-' + row + '-p-' + k + '"></div>';
+    td.querySelector("input").value = value || "";
+    return td;
+  }
+  function syncColumns() {
+    cards().forEach(function (c, n) {
+      let th = head.querySelector('th[data-k="' + c.k + '"]');
+      if (!th) {
+        th = document.createElement("th");
+        th.dataset.k = c.k;
+        th.className = "ph-price";
+        head.insertBefore(th, head.querySelector(".ph-del"));
+        body.querySelectorAll("tr").forEach(function (tr) {
+          tr.insertBefore(priceCell(tr.dataset.row, c.k, ""), tr.querySelector(".ph-del"));
+        });
+      }
+      th.textContent = c.name || ("Ticket " + (n + 1));
+      document.querySelectorAll('#phases-card [data-k="' + c.k + '"]').forEach(function (cell) { cell.hidden = c.deleted || !c.name; });
+    });
+    const on = body.children.length > 0;
+    wrap.hidden = !on;
+    empty.hidden = on;
+    ttForms.classList.toggle("phases-on", on);
+  }
+
+  // ---- phase rows -----------------------------------------------------------
+  function addRow(data) {
+    data = data || {};
+    const i = nextRow++;
+    total.value = nextRow;
+    const tr = document.createElement("tr");
+    tr.dataset.row = i;
+    tr.innerHTML =
+      '<td class="ph-name"><input type="text" maxlength="50" class="form-control form-control-sm" name="ph-' + i + '-name" placeholder="e.g. Early Bird"></td>' +
+      '<td class="ph-start"><input type="datetime-local" class="form-control form-control-sm" name="ph-' + i + '-starts"></td>' +
+      '<td class="ph-del text-end"><button type="button" class="btn btn-sm btn-link text-danger p-0" title="Remove phase" aria-label="Remove phase"><i class="bi bi-x-circle fs-5"></i></button></td>';
+    tr.querySelector('[name$="-name"]').value = data.name || "";
+    tr.querySelector('[name$="-starts"]').value = data.starts || "";
+    cards().forEach(function (c) {
+      tr.insertBefore(priceCell(i, c.k, (data.prices || {})[c.k]), tr.querySelector(".ph-del"));
+    });
+    tr.querySelector(".ph-del button").addEventListener("click", function () { tr.remove(); syncColumns(); });
+    body.appendChild(tr);
+    syncColumns();
+    return tr;
+  }
+
+  // ---- one click: Early Bird / Phase 1 / Phase 2 / Door Sale -----------------
+  function fmt(d) {
+    const p = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  document.getElementById("ph-quick").addEventListener("click", function () {
+    if (body.children.length && !confirm("Replace the current price phases?")) return;
+    body.innerHTML = "";
+    const dateInput = document.getElementById("id_date");
+    const dateVal = dateInput ? dateInput.value : "";
+    const now = new Date(); now.setSeconds(0, 0);
+    let dates = ["", "", "", ""];
+    if (dateVal) {
+      // Early Bird now, Phase 1 two weeks before, Phase 2 one week before, Door Sale on the event day.
+      const ev = new Date(dateVal);
+      const daysBefore = function (n) { const d = new Date(ev); d.setDate(d.getDate() - n); d.setHours(0, 0, 0, 0); return d; };
+      const door = daysBefore(0);
+      let p1 = daysBefore(14), p2 = daysBefore(7);
+      const span = door.getTime() - now.getTime();
+      if (p1 <= now) {  // event is close: split the remaining time into thirds
+        p1 = new Date(now.getTime() + span / 3);
+        p2 = new Date(now.getTime() + (2 * span) / 3);
+        [p1, p2].forEach(function (d) { d.setHours(0, 0, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); });
+      }
+      dates = [fmt(now), fmt(p1), fmt(p2), fmt(door)];
+    }
+    // Door Sale starts with each ticket's normal price if one was typed; organizer adjusts the rest.
+    const base = {};
+    cards().forEach(function (c) {
+      const pi = ttForms.querySelector('input[name="tt-' + c.k + '-price"]');
+      base[c.k] = pi && pi.value ? pi.value : "";
+    });
+    ["Early Bird", "Phase 1", "Phase 2", "Door Sale"].forEach(function (name, n) {
+      addRow({ name: name, starts: dates[n], prices: n === 3 ? base : {} });
+    });
+    if (!dateVal) alert("Set the event start date first to fill the phase dates automatically. You can also type them yourself.");
+    const first = body.querySelector(".ph-price input");
+    if (first) first.focus();
+  });
+  document.getElementById("ph-add").addEventListener("click", function () { addRow(); });
+
+  // ---- ticket type cards ----------------------------------------------------
+  document.getElementById("add-tt").addEventListener("click", function () {
+    const totalTT = document.getElementById("id_tt-TOTAL_FORMS");
+    const html = document.getElementById("tt-empty").innerHTML.replace(/__prefix__/g, totalTT.value);
+    ttForms.insertAdjacentHTML("beforeend", html);
+    totalTT.value = parseInt(totalTT.value, 10) + 1;
+    syncColumns();
+  });
+  ttForms.addEventListener("input", function (e) { if (/-name$/.test(e.target.name || "")) syncColumns(); });
+  ttForms.addEventListener("change", function (e) { if (/-DELETE$/.test(e.target.name || "")) syncColumns(); });
+
+  JSON.parse(document.getElementById("phase-init").textContent || "[]").forEach(addRow);
+  syncColumns();
+})();
+</script>
+{% endblock %}

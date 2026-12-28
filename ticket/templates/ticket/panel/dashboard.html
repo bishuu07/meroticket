@@ -1,0 +1,159 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Admin dashboard{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container-fluid px-lg-4 section-sm">
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div><div class="eyebrow">Admin</div><h1 class="section-title">Platform dashboard</h1></div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="{% url 'admin:ticket_event_changelist' %}" class="btn btn-sm btn-outline-dark">Events</a>
+      <a href="{% url 'admin:ticket_paymentorder_changelist' %}" class="btn btn-sm btn-outline-dark">Bookings</a>
+      <a href="{% url 'admin:auth_user_changelist' %}" class="btn btn-sm btn-outline-dark">Users</a>
+      <a href="{% url 'admin:ticket_coupon_changelist' %}" class="btn btn-sm btn-outline-dark">Coupons</a>
+      {% if user.is_superuser %}<a href="{% url 'sales_report' %}" class="btn btn-sm btn-primary"><i class="bi bi-cash-coin"></i> Sales &amp; income</a>{% endif %}
+      {% if user.is_superuser %}<a href="{% url 'offline_batches' %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-qr-code"></i> Offline QR</a>{% endif %}
+      <a href="{% url 'admin:index' %}" class="btn btn-sm btn-dark"><i class="bi bi-gear"></i> Full admin</a>
+    </div>
+  </div>
+
+  <!-- Payment safety -->
+  <div class="mt-card mt-card-body mb-4" style="border-color:{% if attention_orders %}#ef4444{% else %}var(--mt-line){% endif %}">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+      <div>
+        <h6 class="fw-bold mb-0"><i class="bi bi-shield-exclamation me-1 text-accent"></i> Payment issues
+          {% if attention_orders %}<span class="tag tag-danger ms-1">{{ attention_orders|length }} need action</span>{% else %}<span class="tag tag-success ms-1">All clear</span>{% endif %}</h6>
+        <small class="text-muted">Orders where money reached us but tickets could not be issued automatically (duplicate payment, wrong amount, event over, error).
+          {{ pending_payments }} unpaid order{{ pending_payments|pluralize }} with a payment attempt in the last 3 days.</small>
+      </div>
+      <form method="post" action="{% url 'panel_action' 'payments' 0 'reconcile' %}">{% csrf_token %}
+        <button class="btn btn-primary btn-sm"><i class="bi bi-arrow-repeat me-1"></i> Check pending payments now</button></form>
+    </div>
+    {% for o in attention_orders %}
+      <div class="py-3 {% if not forloop.last %}border-bottom{% endif %}">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+          <div>
+            <a href="{% url 'admin:ticket_paymentorder_change' o.pk %}" class="fw-semibold">{{ o.purchase_order_id }}</a>
+            <span class="text-muted small">· {{ o.name }} · {{ o.phone }} · {{ o.email }} · {{ o.amount_due|rs }} · {{ o.payment_method|default:"-" }} {{ o.transaction_id|default:"" }}</span>
+            <div class="small mt-1" style="white-space:pre-line">{{ o.attention_reason }}</div>
+          </div>
+          <div class="d-flex gap-1 flex-wrap align-items-start">
+            <form method="post" action="{% url 'panel_action' 'order' o.pk 'check' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-dark">Check with gateway</button></form>
+            {% if not o.is_verified %}<form method="post" action="{% url 'panel_action' 'order' o.pk 'retry' %}" data-confirm="Issue tickets for this order now?">{% csrf_token %}<button class="btn btn-sm btn-outline-dark">Retry issuing tickets</button></form>{% endif %}
+            <form method="post" action="{% url 'panel_action' 'order' o.pk 'resolve' %}" class="d-flex gap-1">{% csrf_token %}
+              <input name="note" class="form-control form-control-sm" placeholder="e.g. Refunded by bank transfer" style="max-width:180px">
+              <button class="btn btn-sm btn-primary">Mark resolved</button></form>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-people"></i></span><div class="value">{{ stats.users }}</div><div class="label">Total users</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-person-badge"></i></span><div class="value">{{ stats.organizers }}</div><div class="label">Organizers</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-calendar-event"></i></span><div class="value">{{ stats.active_events }} / {{ stats.events }}</div><div class="label">Active / total events</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-cash"></i></span><div class="value">{{ stats.today_sales|rs }}</div><div class="label">Today's sales</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-graph-up-arrow"></i></span><div class="value">{{ stats.month_revenue|rs }}</div><div class="label">Paid by customers this month</div></div></div>
+    <div class="col-6 col-xl-3"><{% if user.is_superuser %}a href="{% url 'sales_report' %}"{% else %}div{% endif %} class="stat-card income-card d-block text-dark"><span class="icon"><i class="bi bi-piggy-bank"></i></span><div class="value">{{ month_income|rs }}</div><div class="label">Our income this month (commission)</div></{% if user.is_superuser %}a{% else %}div{% endif %}></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-credit-card"></i></span><div class="value">{{ stats.payments }}</div><div class="label">Successful payments</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-arrow-counterclockwise"></i></span><div class="value">{{ stats.pending_refunds }}</div><div class="label">Pending refunds</div></div></div>
+    {# Offline QR tickets: generated value is shown separately - never part of online revenue above #}
+    <div class="col-6 col-xl-3"><{% if user.is_superuser %}a href="{% url 'offline_batches' %}"{% else %}div{% endif %} class="stat-card d-block text-dark"><span class="icon"><i class="bi bi-qr-code"></i></span><div class="value">{{ offline.value|rs }}</div><div class="label">Offline QR value · {{ offline.n }} codes, {{ offline.scanned }} scanned</div></{% if user.is_superuser %}a{% else %}div{% endif %}></div>
+    <div class="col-6 col-xl-3"><a href="{% url 'scanner_page' %}" class="stat-card d-block text-dark"><span class="icon"><i class="bi bi-qr-code-scan"></i></span><div class="value fs-6 mt-2">Open scanner</div><div class="label">Check in tickets</div></a></div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-xl-8"><div class="mt-card mt-card-body h-100"><h6 class="fw-semibold">Revenue – last 30 days</h6><canvas id="revChart" height="110"></canvas></div></div>
+    <div class="col-xl-4"><div class="mt-card mt-card-body h-100"><h6 class="fw-semibold">Top events (tickets)</h6><canvas id="topChart" height="220"></canvas></div></div>
+    <div class="col-xl-6"><div class="mt-card mt-card-body h-100"><h6 class="fw-semibold">Ticket sales – last 30 days</h6><canvas id="ticketChart" height="140"></canvas></div></div>
+    <div class="col-xl-6"><div class="mt-card mt-card-body h-100"><h6 class="fw-semibold">User registrations (12 months)</h6><canvas id="regChart" height="140"></canvas></div></div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-xl-4">
+      <div class="mt-card mt-card-body h-100">
+        <h6 class="fw-semibold mb-3">Organizer approvals</h6>
+        {% for o in pending_organizers %}
+          <div class="py-2 {% if not forloop.last %}border-bottom{% endif %}">
+            <div class="fw-semibold small">{{ o.company_name }}</div>
+            <small class="text-muted">{{ o.user.email }} · {{ o.contact_no }} · PAN {{ o.pan_number|default:"-" }}</small>
+            <div class="d-flex gap-1 mt-1">
+              <form method="post" action="{% url 'panel_action' 'organizer' o.pk 'approve' %}">{% csrf_token %}<button class="btn btn-sm btn-dark">Approve</button></form>
+              <form method="post" action="{% url 'panel_action' 'organizer' o.pk 'reject' %}" data-confirm="Reject and delete this application?">{% csrf_token %}<button class="btn btn-sm btn-light text-danger">Reject</button></form>
+            </div>
+          </div>
+        {% empty %}<p class="small text-muted mb-0">Nothing to review.</p>{% endfor %}
+      </div>
+    </div>
+    <div class="col-xl-4">
+      <div class="mt-card mt-card-body h-100">
+        <h6 class="fw-semibold mb-3">Event approvals</h6>
+        {% for e in pending_events %}
+          <div class="py-2 {% if not forloop.last %}border-bottom{% endif %}">
+            <a href="{{ e.get_absolute_url }}" target="_blank" class="fw-semibold small">{{ e.name }} <i class="bi bi-box-arrow-up-right"></i></a>
+            <div><small class="text-muted">{{ e.organizer.company_name|default:"-" }} · {{ e.date|date:"d M Y" }}</small></div>
+            <form method="post" action="{% url 'panel_action' 'event' e.pk 'approve' %}" class="d-inline-flex align-items-center gap-1 mt-1">{% csrf_token %}
+              {% if user.is_superuser %}<input type="number" name="commission" step="0.01" min="0" max="100" class="form-control form-control-sm approve-rate" placeholder="{{ e.effective_commission|floatformat:-2 }}" title="Commission % for this event (empty = {{ e.effective_commission|floatformat:-2 }}%)" aria-label="Commission % for {{ e.name }}"><span class="small">%</span>{% endif %}
+              <button class="btn btn-sm btn-dark">Approve</button></form>
+            <form method="post" action="{% url 'panel_action' 'event' e.pk 'reject' %}" class="d-inline-flex gap-1 mt-1">{% csrf_token %}
+              <input name="note" class="form-control form-control-sm" placeholder="Reason" style="max-width:150px"><button class="btn btn-sm btn-light text-danger">Reject</button></form>
+          </div>
+        {% empty %}<p class="small text-muted mb-0">Nothing to review.</p>{% endfor %}
+      </div>
+    </div>
+    <div class="col-xl-4">
+      <div class="mt-card mt-card-body h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h6 class="fw-semibold mb-0">Refund requests</h6>
+          <a href="{% url 'panel_refunds' %}" class="small">All refunds <i class="bi bi-arrow-right"></i></a>
+        </div>
+        {% if refunds_owed.n %}<div class="alert alert-warning small py-2">{{ refunds_owed.n }} approved refund{{ refunds_owed.n|pluralize }} to pay: <strong>{{ refunds_owed.amount|rs }}</strong> &ndash; <a href="{% url 'panel_refunds' %}?status=approved">pay &amp; mark paid</a></div>{% endif %}
+        {% for r in pending_refunds %}
+          <div class="py-2 {% if not forloop.last %}border-bottom{% endif %}">
+            <div class="fw-semibold small">{{ r.event.name|default:r.order.purchase_order_id }} · {{ r.amount|rs }}</div>
+            <small class="text-muted d-block">{{ r.user.email|default:r.order.email }} · {{ r.requested_at|date:"d M" }} · to {{ r.get_payout_method_display|default:"-" }}</small>
+            <small class="d-block mb-1">&ldquo;{{ r.reason|truncatechars:120 }}&rdquo;</small>
+            <a href="{% url 'panel_refunds' %}?status=pending" class="btn btn-sm btn-dark">Review</a>
+          </div>
+        {% empty %}<p class="small text-muted mb-0">No pending refunds.</p>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-card mt-4">
+    <div class="mt-card-body pb-0"><h6 class="fw-semibold">Recent payments</h6></div>
+    <div class="table-responsive">
+      <table class="table table-clean mb-0">
+        <thead><tr><th>Order</th><th>Customer</th><th>Method</th><th>Amount</th><th>Paid at</th></tr></thead>
+        <tbody>
+        {% for o in recent_orders %}
+          <tr><td><a href="{% url 'admin:ticket_paymentorder_change' o.pk %}">{{ o.purchase_order_id }}</a></td><td>{{ o.name }}<br><small class="text-muted">{{ o.phone }}</small></td><td class="text-capitalize">{{ o.payment_method }}</td><td>{{ o.amount_due|rs }}</td><td class="small">{{ o.verified_at|date:"d M, h:i A" }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="text-center text-muted py-4">No payments yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+{{ chart|json_script:"chart-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  Chart.defaults.color = "rgba(255,255,255,.75)"; Chart.defaults.borderColor = "rgba(255,255,255,.12)";
+  const c = JSON.parse(document.getElementById("chart-data").textContent);
+  const ink = "#5fe0cc", accent = "#f5b400";
+  new Chart(document.getElementById("revChart"), { type: "line",
+    data: { labels: c.labels, datasets: [{ label: "Revenue (Rs)", data: c.revenue, borderColor: accent, backgroundColor: "rgba(232,162,12,.15)", fill: true, tension: .35 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+  new Chart(document.getElementById("ticketChart"), { type: "bar",
+    data: { labels: c.labels, datasets: [{ label: "Tickets", data: c.tickets, backgroundColor: ink, borderRadius: 4 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  new Chart(document.getElementById("regChart"), { type: "bar",
+    data: { labels: c.reg_labels, datasets: [{ label: "New users", data: c.reg_values, backgroundColor: accent, borderRadius: 4 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  new Chart(document.getElementById("topChart"), { type: "doughnut",
+    data: { labels: c.top_labels.length ? c.top_labels : ["No sales yet"], datasets: [{ data: c.top_values.length ? c.top_values : [1], backgroundColor: [accent, ink, "#5b7bd5", "#f28c28", "#9b4dca"], borderColor: "#12304a" }] },
+    options: { plugins: { legend: { position: "bottom" } } } });
+</script>
+{% endblock %}

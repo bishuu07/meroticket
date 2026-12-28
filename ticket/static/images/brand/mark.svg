@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="Mero Ticket">
+  <rect width="140" height="140" rx="30" fill="#011e35"/>
+
+  <defs>
+    <mask id="mk-cut">
+      <rect x="-60" y="-40" width="120" height="80" fill="#fff"/>
+      <circle cx="18" cy="-34" r="8" fill="#000"/>
+      <circle cx="18" cy="34" r="8" fill="#000"/>
+      <circle cx="-52" cy="0" r="7" fill="#000"/>
+      <circle cx="52" cy="0" r="7" fill="#000"/>
+    </mask>
+    <linearGradient id="mk-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffc933"/>
+      <stop offset="1" stop-color="#f5a800"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(70 70)">
+    <!-- back ticket -->
+    <g transform="rotate(10) translate(6 4)">
+      <rect x="-52" y="-34" width="104" height="68" rx="9" fill="#ffffff" fill-opacity=".3" mask="url(#mk-cut)"/>
+    </g>
+    <!-- front ticket -->
+    <g transform="rotate(-12)">
+      <rect x="-52" y="-34" width="104" height="68" rx="9" fill="url(#mk-g)" mask="url(#mk-cut)"/>
+      <line x1="18" y1="-24" x2="18" y2="24" stroke="#011e35" stroke-width="2.6" stroke-dasharray="3.5 4" stroke-linecap="round"/>
+      <path d="M-38 20 V-20 H-27 L-15 -3 L-3 -20 H8 V20 H-2 V-3 L-15 14 L-28 -3 V20 Z" fill="#011e35"/>
+      <path d="M35 -11 L37.6 -2.6 L46 0 L37.6 2.6 L35 11 L32.4 2.6 L24 0 L32.4 -2.6 Z" fill="#011e35"/>
+    </g>
+  </g>
+</svg>

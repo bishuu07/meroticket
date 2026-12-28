@@ -1,0 +1,35 @@
+{% extends "ticket/organizer/_base.html" %}
+{% load mt_tags %}
+{% block title %}Sales report{% endblock %}
+{% block org_content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div><h1 class="section-title">Sales report</h1><small class="text-muted">Commission is set by MeroTicket per event; each ticket keeps the rate it was sold at. Coupons funded by MeroTicket don't reduce your payout.</small></div>
+  <a href="?export=csv" class="btn btn-sm btn-dark"><i class="bi bi-download"></i> Export CSV</a>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Tickets sold</div><div class="value">{{ totals.tickets }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Gross sales</div><div class="value">{{ totals.gross|rs }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">MeroTicket commission{% if totals.organizer_discount %} + your coupon discounts{% endif %}</div><div class="value">{{ totals.deductions|rs }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Your payout</div><div class="value text-success">{{ totals.payout|rs }}</div></div></div>
+</div>
+<div class="mt-card">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0">
+      <thead><tr><th>Event</th><th>Ticket type</th><th>Sold</th><th>Gross</th><th>Your discounts</th><th>Commission</th><th>Payout</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr><td>{{ r.ticket_type__event__name }}<br><small class="text-muted">commission {{ r.rate|floatformat:-2 }}%</small></td><td>{{ r.ticket_type__name }}</td><td>{{ r.tickets }}</td><td>{{ r.gross|rs }}</td><td>{{ r.organizer_discount|rs }}</td><td>{{ r.commission|rs }}</td><td class="fw-semibold">{{ r.payout|rs }}</td></tr>
+      {% empty %}<tr><td colspan="7" class="text-center text-muted py-4">No sales yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if offline_rows %}
+<div class="mt-card mt-card-body mt-4 d-flex align-items-center justify-content-between flex-wrap gap-2">
+  <span><i class="bi bi-qr-code me-1 text-accent"></i> <strong>Offline QR tickets</strong> (printed, not paid online &ndash; not part of the figures above):
+    {{ offline_totals.n }} codes &middot; {{ offline_totals.scanned }} scanned &middot; value {{ offline_totals.value|rs }}</span>
+  <a href="{% url 'organizer_offline' %}" class="btn btn-sm btn-outline-dark">Details by event <i class="bi bi-arrow-right"></i></a>
+</div>
+{% endif %}
+{% endblock %}

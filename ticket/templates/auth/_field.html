@@ -1,0 +1,7 @@
+{% load widget_tweaks %}
+<div class="{{ wrap|default:'mb-3' }}">
+  <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {% if field.errors %}{% render_field field class="form-control is-invalid" placeholder=placeholder %}{% else %}{% render_field field class="form-control" placeholder=placeholder %}{% endif %}
+  {% if field.help_text and show_help %}<div class="form-text">{{ field.help_text|safe }}</div>{% endif %}
+  {{ field.errors }}
+</div>

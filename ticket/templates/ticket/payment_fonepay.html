@@ -1,0 +1,154 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Pay with FonePay{% endblock %}
+{% block navbar %}{% include "ticket/partials/navbar.html" with bordered=1 %}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:640px">
+  <a href="{% url 'order_pay' order.public_id %}" class="back-link mt-3"><i class="bi bi-arrow-left"></i> Choose another method</a>
+  <h1 class="page-title mt-4">Payment</h1>
+  {% include "ticket/partials/stepper.html" with step=3 %}
+  <div class="panel text-center">
+    <div class="pay-brand fonepay mx-auto mb-2"><span>fone</span>pay</div>
+
+    {# Mobile: open the customer's bank app directly (intent checkout). Shown by JS on phones. #}
+    <div id="fp-banks-view" class="d-none">
+      <h2 class="h4 fw-bold mb-1">Pay {{ order.amount_due|rs }} with your bank app</h2>
+      <p class="small text-muted">Tap your bank. Your banking app opens with the payment filled in &ndash; log in there and approve it.</p>
+      <div id="fp-banks" class="row g-2 my-2 text-start"></div>
+      <button type="button" id="fp-show-qr" class="btn btn-link btn-sm">My bank isn't listed &ndash; show QR code</button>
+    </div>
+
+    {# Desktop (and fallback): scan the QR with any banking/wallet app. #}
+    <div id="fp-qr-view">
+      <h2 class="h4 fw-bold mb-1">Scan to pay {{ order.amount_due|rs }}</h2>
+      <p class="small text-muted">Open your mobile banking or wallet app, choose <strong>Scan QR</strong> and complete the payment.</p>
+      <div id="fp-qr" class="d-inline-block p-3 bg-white rounded my-2">
+        {% if qr_png %}<img src="data:image/png;base64,{{ qr_png }}" width="240" height="240" alt="FonePay QR code for {{ order.amount_due|rs }}" style="image-rendering:pixelated">
+        {% else %}<p class="small text-danger m-0">QR code unavailable. Please start a new payment.</p>{% endif %}
+      </div>
+      {% if banks %}<div><button type="button" id="fp-show-banks" class="btn btn-link btn-sm d-none">Paying on this phone? Open your bank app instead</button></div>{% endif %}
+    </div>
+
+    <div id="fp-status" class="mt-3 fw-semibold"><span class="spinner-border spinner-border-sm me-2"></span>Waiting for payment…</div>
+    <p class="small text-muted mt-3 mb-0">Order {{ order.purchase_order_id }} · Keep this page open until it confirms.</p>
+    <form method="post" action="{% url 'order_pay_fonepay' order.public_id %}" class="mt-3">{% csrf_token %}<button class="btn btn-sm btn-outline-dark"><i class="bi bi-arrow-clockwise"></i> Start a new payment</button></form>
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+{{ fp_data|json_script:"fp-data" }}
+<script>
+(function () {
+  const fp = JSON.parse(document.getElementById("fp-data").textContent);
+  const statusEl = document.getElementById("fp-status");
+  const ua = navigator.userAgent || "";
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isAndroid || /iPhone|iPad|iPod/i.test(ua);
+  const banksView = document.getElementById("fp-banks-view");
+  const qrView = document.getElementById("fp-qr-view");
+  const showBanksBtn = document.getElementById("fp-show-banks");
+  function showQr() {  // the QR image itself is rendered by the server
+    banksView.classList.add("d-none"); qrView.classList.remove("d-none");
+    if (showBanksBtn && isMobile) showBanksBtn.classList.remove("d-none");
+  }
+  function showBanks() { qrView.classList.add("d-none"); banksView.classList.remove("d-none"); }
+
+  // Deep link per FonePay spec 7.1: <intentScheme>/?qrPayload=<qrMessage>.
+  // On Android an intent: URL pins the bank's package name (spec section 8 security note).
+  function bankLink(bank) {
+    const base = (bank.scheme || "").replace(/\/+$/, "");
+    const query = "/?qrPayload=" + encodeURIComponent(fp.qr);
+    const sep = base.indexOf("://");
+    if (isAndroid && bank.package && sep > 0) {
+      return "intent://" + base.slice(sep + 3) + query + "#Intent;scheme=" + base.slice(0, sep) +
+             ";package=" + bank.package + ";end";
+    }
+    return base + query;
+  }
+
+  const list = document.getElementById("fp-banks");
+  fp.banks.forEach(function (bank) {
+    const col = document.createElement("div"); col.className = "col-6";
+    const a = document.createElement("a");
+    a.className = "btn btn-outline-dark w-100 d-flex align-items-center gap-2 text-start";
+    a.href = bankLink(bank); a.rel = "noopener";
+    if (bank.icon) {
+      const img = document.createElement("img");
+      img.src = bank.icon; img.alt = ""; img.width = 28; img.height = 28; img.style.objectFit = "contain";
+      a.appendChild(img);
+    }
+    const name = document.createElement("span"); name.className = "small fw-semibold"; name.textContent = bank.name;
+    a.appendChild(name);
+    a.addEventListener("click", function () {
+      statusEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Approve the payment in your bank app, then come back here.';
+    });
+    col.appendChild(a); list.appendChild(col);
+  });
+
+  if (isMobile && fp.banks.length) showBanks(); else showQr();
+  document.getElementById("fp-show-qr").addEventListener("click", showQr);
+  if (showBanksBtn) showBanksBtn.addEventListener("click", showBanks);
+
+  // --- Confirmation: the server always verifies with FonePay's status API before issuing tickets.
+  let done = false, tries = 0, busy = false;
+  async function check() {
+    if (done || busy) return;
+    busy = true;
+    try {
+      const r = await fetch("{% url 'order_fonepay_status' order.public_id %}", {
+        method: "POST", headers: { "X-CSRFToken": "{{ csrf_token }}", "Content-Type": "application/json" }, body: "{}"
+      });
+      const d = await r.json();
+      if (d.status === "success") {
+        done = true;
+        statusEl.className = "mt-3 fw-semibold text-success";
+        statusEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Payment received! Loading your tickets…';
+        setTimeout(function () { window.location.href = d.redirect; }, 1200);
+      } else if (d.status === "failed") {
+        done = true;
+        statusEl.className = "mt-3 fw-semibold text-danger";
+        statusEl.textContent = d.message || "Payment failed.";
+      }
+    } catch (e) { /* keep polling */ }
+    busy = false;
+  }
+  const timer = setInterval(function () {
+    tries += 1;
+    if (done) { clearInterval(timer); return; }
+    if (tries > 200) {
+      clearInterval(timer);
+      statusEl.className = "mt-3 fw-semibold";
+      statusEl.textContent = "This payment request expired. Start a new payment to try again.";
+      return;
+    }
+    check();
+  }, 3000);
+  // Coming back from the bank app: check straight away.
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
+
+  // FonePay WebSocket (spec 9.5): instant notice, then the server verifies. Polling covers any failure.
+  function connectSocket(url, triedSecure) {
+    let ws;
+    try { ws = new WebSocket(url); } catch (e) { ws = null; }
+    if (!ws) {
+      if (!triedSecure && url.indexOf("ws://") === 0) connectSocket("wss://" + url.slice(5), true);
+      return;
+    }
+    ws.onmessage = function (ev) {
+      let msg = {}, st = {};
+      try { msg = JSON.parse(ev.data); } catch (e) {}
+      try { st = typeof msg.transactionStatus === "string" ? JSON.parse(msg.transactionStatus) : (msg.transactionStatus || {}); } catch (e) {}
+      if (st.QRVerified || st[" QRVerified"]) {
+        statusEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Payment started in your bank app…';
+      }
+      check();
+    };
+  }
+  if (fp.ws) {
+    // Browsers block plain ws:// from an https page, so try the secure variant there.
+    const url = (location.protocol === "https:" && fp.ws.indexOf("ws://") === 0) ? "wss://" + fp.ws.slice(5) : fp.ws;
+    connectSocket(url, url !== fp.ws);
+  }
+})();
+</script>
+{% endblock %}

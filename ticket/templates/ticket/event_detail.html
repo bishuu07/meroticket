@@ -1,0 +1,190 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}{{ event.name }}{% endblock %}
+{% block meta_description %}{{ event.description|default:event.name|truncatechars:150 }}{% endblock %}
+{% block header_class %}has-photo{% endblock %}
+{% block hero %}<div class="detail-hero-gap"></div>{% endblock %}
+
+{% block content %}
+<section class="container" style="max-width:1000px">
+  <!-- Date strip -->
+  <div class="date-strip">
+    {% for d in date_strip %}
+      <a href="{% url 'event_list' %}?date_from={{ d|date:'Y-m-d' }}&date_to={{ d|date:'Y-m-d' }}&when=all" class="{% if d == event_day %}on{% endif %}">{{ d|date:"d" }}</a>
+    {% endfor %}
+  </div>
+  <div class="month-label">{{ event.date|date:"F" }}</div>
+
+  {% if not event.is_published %}
+    <div class="alert alert-warning mt-3">
+      {% if event.status == 'cancelled' %}<i class="bi bi-x-octagon me-1"></i> This event has been <strong>cancelled</strong>. Ticket holders can request a refund from <a href="{% url 'bookings' %}">My bookings</a>.
+      {% else %}<i class="bi bi-eye me-1"></i> Preview — this event is <strong>{{ event.get_status_display|lower }}</strong> and not visible to the public.{% endif %}
+    </div>
+  {% endif %}
+  {% if event.rescheduled_from and not event.is_past and event.status != 'cancelled' %}
+    <div class="alert alert-info mt-3"><i class="bi bi-calendar2-week me-1"></i> <strong>Rescheduled</strong> to
+      {{ event.date|date:"l, d F Y, h:i A" }} (originally {{ event.rescheduled_from|date:"d F Y" }}). Existing tickets stay valid.
+      {% if event.refund_override_until %}Ticket holders who can't attend can request a refund from <a href="{% url 'bookings' %}">My bookings</a>.{% endif %}</div>
+  {% endif %}
+
+  <div class="detail-wrap">
+    <div class="detail-photo tc-art" role="img" aria-label="{{ event.name }}">{% include "ticket/partials/ticket_stub.html" with in_detail=1 %}</div>
+
+    <div class="paper">
+      <span class="tear" aria-hidden="true"></span>{# dotted tear line beside the photo stub #}
+      <!-- Title block -->
+      <div class="d-flex gap-3">
+        <div class="flex-grow-1">
+          <div class="d-flex align-items-center gap-3 flex-wrap">
+            <h1>{{ event.name }}</h1>
+            <span class="loc"><i class="bi bi-geo-alt-fill"></i> {{ event.city|default:event.location|default:"Nepal" }}</span>
+            {% if user.is_authenticated %}
+            <form method="post" action="{% url 'wishlist_toggle' event.pk %}" class="ms-auto">{% csrf_token %}
+              <button class="btn btn-sm p-0 border-0 bg-transparent fs-5" title="{% if in_wishlist %}Remove from{% else %}Add to{% endif %} wishlist" style="color:{% if in_wishlist %}#ef4444{% else %}#9ca3af{% endif %}"><i class="bi {% if in_wishlist %}bi-heart-fill{% else %}bi-heart{% endif %}"></i></button>
+            </form>
+            {% endif %}
+          </div>
+          <div class="desc mt-3">{{ event.description|default:"Details coming soon."|linebreaksbr }}</div>
+          <div class="d-flex align-items-center gap-2 mt-3 small muted">
+            {% if event.organizer.logo %}<img src="{{ event.organizer.logo.url }}" class="rounded-circle object-cover" width="32" height="32" alt="">
+            {% else %}<span class="avatar" style="width:32px;height:32px">{{ event.organizer.company_name|default:"M"|first|upper }}</span>{% endif %}
+            <span>Organized by <b style="color:var(--mt-accent-600)">{{ event.organizer.company_name|default:"Mero Ticket" }}</b></span>
+          </div>
+        </div>
+        <div class="barcode-v-box"><div class="barcode h-100"></div></div>
+      </div>
+
+      <hr style="border-top:1px dashed #9ca3af;opacity:1">
+
+      <!-- Date / time / location -->
+      <div class="info-boxes">
+        <div><div class="h"><i class="bi bi-calendar3"></i> DATE</div><div class="v">{{ event.date|date:"F d, Y" }}</div></div>
+        <div><div class="h"><i class="bi bi-clock"></i> TIME</div><div class="v">{{ event.date|date:"g:i A"|upper }} ONWARDS</div></div>
+        <div><div class="h"><i class="bi bi-geo-alt-fill"></i> Location</div><div class="v">{{ event.location|default:"To be announced" }}
+          {% if event.map_url %}<br><a href="{{ event.map_url }}" target="_blank" rel="noopener" style="color:var(--mt-accent-600)">View map</a>{% endif %}</div></div>
+      </div>
+
+      <div class="terms-note mb-3" id="ticket-policy">
+        <div class="mb-1"><i class="bi bi-arrow-counterclockwise me-2"></i><strong>Refunds:</strong> {{ event.refund_text }}
+          {% if event.refund_deadline and not event.is_past %}<span class="text-muted">(until {{ event.refund_deadline|date:"d M Y, h:i A" }})</span>{% endif %}</div>
+        <div class="mb-1"><i class="bi bi-arrow-left-right me-2"></i><strong>Transfers:</strong>
+          {% if event.allow_transfers %}You can send a ticket to another MeroTicket account from your booking.{% else %}Tickets are non-transferable.{% endif %}</div>
+        {% if event.terms %}<div class="mb-1"><i class="bi bi-card-checklist me-2"></i><strong>Event terms:</strong> {{ event.terms|linebreaksbr }}</div>{% endif %}
+        <div class="small">Please read our <a href="{% url 'page' 'refund-policy' %}">Refund policy</a> and <a href="{% url 'terms' %}">Terms &amp; Conditions</a> before booking.</div>
+      </div>
+      {% if event.is_bookable and ticket_types %}
+      <!-- Ticket phase -->
+      <div class="fw-bold mt-4 mb-2" style="color:#1f3b57">TICKET PHASE</div>
+      <div class="phase-tabs">
+        {% for p in phases %}<div class="{% if p.state == 'Active' %}active{% endif %}"><b>{{ p.name }}</b><small>{{ p.state }}</small>{% if p.starts and p.state == 'Upcoming' %}<span class="when">from {{ p.starts|date:"M d" }}</span>{% endif %}</div>{% endfor %}
+      </div>
+      {% for p in phases %}{% if p.state == 'Active' %}
+        <div class="phase-note"><i class="bi bi-star me-1" style="color:#e8860c"></i><span class="hl">{{ p.name }} Tickets Are Available !!</span> &nbsp;<b>{% if p.name == 'Early Bird' %}Grab your tickets at the lowest price. Limited seats only.{% elif p.name == 'Door Sale' %}Last chance — buy now and walk straight in.{% else %}Book now before prices go up.{% endif %}</b>{% if next_phase %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Price changes on <b>{{ next_phase.starts_at|date:"M d, g:i A" }}</b> ({{ next_phase.name }}).</span>{% endif %}</div>
+      {% endif %}{% endfor %}
+
+      <!-- Select tickets -->
+      <form id="booking-form" method="post" action="{% url 'cart_add' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <div class="tt-head"><span class="first">SELECT YOUR TICKETS</span><span>Price (NPR)</span><span class="text-center">Qty</span><span class="text-center">Sub-total</span></div>
+        {% for t in ticket_types %}
+        {% with c=forloop.counter0|mod:4 %}
+        <div class="tt-row2 tt-c{{ c }} {% if t.limit <= 0 %}tt-soldout{% endif %}">
+          <div class="d-flex align-items-center gap-3">
+            <span class="ic"><i class="bi {% if c == 0 %}bi-ticket-perforated-fill{% elif c == 1 %}bi-star{% elif c == 2 %}bi-trophy-fill{% else %}bi-gem{% endif %}"></i></span>
+            <div>
+              <div class="nm">{{ t.name }}</div>
+              <div class="sub">{{ t.description|default:"General Admission" }}</div>
+              <div class="left"><i class="bi bi-tag-fill"></i> {% if t.limit <= 0 %}Sold out{% else %}Available{% endif %}</div>
+            </div>
+          </div>
+          <div class="price">{{ t.current_price|rs }}{% if t.compare_price %}<br><small class="text-decoration-line-through" style="color:#9ca3af;font-weight:400">{{ t.compare_price|rs }}</small>{% endif %}</div>
+          <div class="text-center">
+            {% if t.limit > 0 %}
+            <div class="qty-stepper">
+              <button type="button" data-step="-1" aria-label="Less">−</button>
+              <input type="number" name="qty_{{ t.pk }}" value="0" min="0" max="{{ t.max_purchasable }}" data-price="{{ t.current_price|stringformat:'s' }}" data-id="{{ t.pk }}" aria-label="Quantity for {{ t.name }}">
+              <button type="button" data-step="1" aria-label="More">+</button>
+            </div>
+            {% else %}<span class="small fw-bold">SOLD OUT</span>{% endif %}
+          </div>
+          <div class="subtotal" id="sub-{{ t.pk }}">Rs. 0</div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+
+        <!-- Summary + total -->
+        <div class="summary-grid">
+          <div class="os">
+            <h6><i class="bi bi-receipt me-1"></i> ORDER SUMMARY</h6>
+            {% for t in ticket_types %}
+              <div class="r"><span>{{ t.name }} ticket</span><span class="d-contents" id="os-{{ t.pk }}"><span>-</span><span>-</span></span></div>
+            {% endfor %}
+          </div>
+          <div class="total">
+            <small>TOTAL AMOUNT</small>
+            <div class="amt" id="booking-total">Rs. 0</div>
+            <div class="muted" style="font-size:.7rem">Inclusive of all taxes</div>
+            <button type="submit" name="action" value="buy" class="btn btn-green w-100 mt-3"><i class="bi bi-ticket-detailed-fill me-1"></i> PROCEED TO BOOKING</button>
+            {% if user.is_authenticated %}<button type="submit" name="action" value="cart" class="btn btn-link btn-sm mt-1" style="color:#0f6b5e">or add to cart</button>{% endif %}
+          </div>
+        </div>
+      </form>
+      {% elif event.status == 'cancelled' %}
+        <div class="alert alert-danger mt-3">This event was cancelled.</div>
+      {% elif event.is_past %}
+        <div class="alert alert-secondary mt-3">This event has ended.</div>
+      {% else %}
+        <div class="alert alert-secondary mt-3">Tickets are not on sale yet. Add it to your wishlist to get notified.</div>
+      {% endif %}
+
+    </div>
+  </div>
+
+  {% if event.images.all %}
+  <div class="row g-2 mt-4">
+    {% for img in event.images.all %}<div class="col-6 col-sm-4 col-md-2"><a href="{{ img.image.url }}" target="_blank" class="gallery-thumb"><img src="{{ img.image.url }}" alt="{{ img.caption }}" loading="lazy"></a></div>{% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Reviews -->
+  <div id="reviews" class="mt-card mt-card-body mt-5">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5 class="fw-bold mb-0">Reviews &amp; ratings</h5>
+      {% if event.average_rating %}<span>{% stars event.average_rating %} <small class="text-muted">{{ event.average_rating }} / 5</small></span>{% endif %}
+    </div>
+    {% if can_review %}
+      <form method="post" class="mb-4 pb-4 border-bottom">
+        {% csrf_token %}
+        <div class="star-input mb-2">
+          {% for v, label in review_form.fields.rating.choices %}
+            <input type="radio" name="rating" id="r{{ v }}" value="{{ v }}" {% if review_form.rating.value|stringformat:"s" == v|stringformat:"s" %}checked{% endif %} required>
+            <label for="r{{ v }}" title="{{ v }} star{{ v|pluralize }}">★</label>
+          {% endfor %}
+        </div>
+        <textarea name="comment" class="form-control mb-2" rows="3" placeholder="Share your experience…">{{ review_form.comment.value|default:'' }}</textarea>
+        <button class="btn btn-primary btn-sm">{% if user_review %}Update review{% else %}Post review{% endif %}</button>
+      </form>
+    {% elif not user.is_authenticated %}
+      <p class="small text-muted"><a href="{% url 'login' %}" data-bs-toggle="modal" data-bs-target="#loginModal">Log in</a> to review this event.</p>
+    {% endif %}
+    {% for r in reviews %}
+      <div class="d-flex gap-3 py-3 {% if not forloop.last %}border-bottom{% endif %}">
+        <span class="avatar">{{ r.user.first_name|default:r.user.username|first|upper }}</span>
+        <div>
+          <div class="fw-semibold small">{{ r.user.get_full_name|default:r.user.username }} <span class="ms-2">{% stars r.rating %}</span></div>
+          <small class="text-muted">{{ r.created_at|date:"d M Y" }}</small>
+          {% if r.comment %}<p class="mb-0 mt-1">{{ r.comment }}</p>{% endif %}
+        </div>
+      </div>
+    {% empty %}<p class="text-muted small mb-0">No reviews yet.</p>{% endfor %}
+  </div>
+</section>
+
+{% if other_events %}
+<section class="container section-sm" style="max-width:1140px">
+  <h2 class="line-heading mt-4">Other Events</h2>
+  {% include "ticket/partials/poster_grid.html" with events=other_events %}
+</section>
+{% endif %}
+{% endblock %}

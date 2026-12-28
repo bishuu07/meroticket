@@ -1,0 +1,38 @@
+{% load mt_tags %}
+<div class="event-card">
+  <a href="{{ event.get_absolute_url }}" class="thumb d-block">
+    {% if event.image %}<img src="{{ event.image.url }}" alt="{{ event.name }}" loading="lazy">{% endif %}
+    <div class="date-badge">
+      <div class="d">{{ event.date|date:"d" }}</div>
+      <div class="m">{{ event.date|date:"M" }}</div>
+    </div>
+  </a>
+  {% if user.is_authenticated %}
+  <form class="wish" method="post" action="{% url 'wishlist_toggle' event.pk %}">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" class="{% if event.pk in wishlist_ids %}on{% endif %}" aria-label="Wishlist">
+      <i class="bi {% if event.pk in wishlist_ids %}bi-heart-fill{% else %}bi-heart{% endif %}"></i>
+    </button>
+  </form>
+  {% endif %}
+  <div class="body">
+    <div class="d-flex gap-1 flex-wrap">
+      {% if event.category %}<span class="tag">{{ event.category.icon }} {{ event.category.name }}</span>{% endif %}
+      {% if event.status == 'cancelled' %}<span class="tag tag-danger">Cancelled</span>
+      {% elif event.is_past %}<span class="tag tag-muted">Ended</span>
+      {% elif event.featured %}<span class="tag tag-dark">Featured</span>{% endif %}
+    </div>
+    <a href="{{ event.get_absolute_url }}" class="title">{{ event.name }}</a>
+    <div class="meta"><i class="bi bi-clock"></i>{{ event.date|date:"D, d M · h:i A" }}</div>
+    <div class="meta"><i class="bi bi-geo-alt"></i><span class="text-truncate">{{ event.location|default:"Venue TBA" }}</span></div>
+    <div class="foot">
+      <div>
+        {% with price=event.min_price %}
+          {% if price is not None %}<small class="text-muted">From</small> <span class="price">{{ price|rs }}</span>
+          {% else %}<small class="text-muted">Tickets soon</small>{% endif %}
+        {% endwith %}
+      </div>
+      <a href="{{ event.get_absolute_url }}" class="btn btn-sm btn-dark">Book</a>
+    </div>
+  </div>
+</div>

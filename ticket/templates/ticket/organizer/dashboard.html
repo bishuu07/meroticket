@@ -1,0 +1,73 @@
+{% extends "ticket/organizer/_base.html" %}
+{% load mt_tags %}
+{% block title %}Organizer dashboard{% endblock %}
+{% block org_content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h1 class="section-title">Dashboard</h1>
+  <a href="{% url 'organizer_event_create' %}" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> New event</a>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-cash-stack"></i></span><div class="value">{{ stats.revenue|rs }}</div><div class="label">Gross sales</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-wallet2"></i></span><div class="value">{{ stats.net|rs }}</div><div class="label">Your payout (after commission{% if stats.discount %} &amp; your coupons{% endif %})</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><div class="value">{{ stats.tickets }}</div><div class="label">Tickets sold · {{ stats.checked_in }} checked in</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-calendar-check"></i></span><div class="value">{{ stats.active }} / {{ stats.events }}</div><div class="label">Live / total events</div></div></div>
+</div>
+{% if offline.n %}
+<a href="{% url 'organizer_offline' %}" class="mt-card mt-card-body d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 text-dark text-decoration-none">
+  <span><i class="bi bi-qr-code me-2 text-accent"></i><strong>Offline tickets:</strong> {{ offline.n }} printed QR codes &middot; {{ offline.scanned }} scanned &middot; value {{ offline.value|rs }}
+    <small class="text-muted">(separate from online sales)</small></span>
+  <span class="small">View by event <i class="bi bi-arrow-right"></i></span>
+</a>
+{% endif %}
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-semibold">Sales – last 30 days</h6>
+      <canvas id="salesChart" height="120"></canvas>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-semibold mb-3">Top events</h6>
+      {% for t in top_events %}
+        <div class="d-flex justify-content-between small py-2 {% if not forloop.last %}border-bottom{% endif %}">
+          <span class="text-truncate me-2">{{ t.ticket_type__event__name }}</span>
+          <span class="fw-semibold text-nowrap">{{ t.n }} · {{ t.amount|rs }}</span>
+        </div>
+      {% empty %}<p class="small text-muted">No sales yet.</p>{% endfor %}
+    </div>
+  </div>
+</div>
+<div class="mt-card mt-4">
+  <div class="mt-card-body pb-0"><h6 class="fw-semibold">Recent sales</h6></div>
+  <div class="table-responsive">
+    <table class="table table-clean">
+      <thead><tr><th>Ticket</th><th>Event</th><th>Buyer</th><th>Price</th><th>Date</th></tr></thead>
+      <tbody>
+      {% for t in recent %}
+        <tr><td>{{ t.display_number }}</td><td>{{ t.ticket_type.event.name }}<br><small class="text-muted">{{ t.ticket_type.name }}</small></td><td>{{ t.purchaser_name }}</td><td>{{ t.effective_price|rs }}</td><td class="small">{{ t.created_at|date:"d M, h:i A" }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="text-center text-muted py-4">No sales yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+{{ chart|json_script:"chart-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  Chart.defaults.color = "rgba(255,255,255,.75)"; Chart.defaults.borderColor = "rgba(255,255,255,.12)";
+  const c = JSON.parse(document.getElementById("chart-data").textContent);
+  new Chart(document.getElementById("salesChart"), {
+    data: {
+      labels: c.labels,
+      datasets: [
+        { type: "bar", label: "Tickets", data: c.sales, backgroundColor: "#f5b400", borderRadius: 6, yAxisID: "y" },
+        { type: "line", label: "Revenue (Rs)", data: c.amounts, borderColor: "#5fe0cc", backgroundColor: "#5fe0cc", tension: .3, yAxisID: "y1" }
+      ]
+    },
+    options: { responsive: true, interaction: { mode: "index", intersect: false },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false } } } }
+  });
+</script>
+{% endblock %}

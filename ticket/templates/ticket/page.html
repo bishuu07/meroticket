@@ -1,0 +1,21 @@
+{% extends "ticket/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block header_class %}tint-terms{% endblock %}
+{% block hero %}
+<div class="content-hero">
+  <h1>{{ hero_title }}</h1>
+  {% if hero_text %}<p>{{ hero_text }}</p>{% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<section class="container section" style="max-width:1000px">
+  <div class="text-center mb-5">
+    <h2 class="fw-bold text-uppercase mb-1" style="font-size:clamp(1.5rem,3.5vw,2.1rem)">{{ title }}</h2>
+    <p class="mb-3">Last Updated {% if page %}{{ page.updated_at|date:"F d, Y" }}{% else %}August 08, 2026{% endif %}</p>
+    {% if slug == 'terms' or slug == 'privacy' %}<span class="notice-y">Please Read These Terms Carefully Before Using Mero Ticket Or Purchasing Tickets Through Our Platform.</span>{% endif %}
+  </div>
+  <div class="prose">
+    {% if page %}{{ page.content|safe }}{% else %}{% include body_template %}{% endif %}
+  </div>
+</section>
+{% endblock %}

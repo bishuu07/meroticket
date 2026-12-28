@@ -1,0 +1,304 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags widget_tweaks %}
+{% block title %}Offline QR tickets{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:1100px">
+  <a href="{% url 'panel_dashboard' %}" class="back-link"><i class="bi bi-arrow-left"></i> Admin dashboard</a>
+  <div class="eyebrow mt-3">Super admin</div>
+  <h1 class="section-title mb-1">Offline QR tickets</h1>
+  <p class="text-muted small mb-4">Generate QR codes for printed / physical tickets without online payment. They are scanned at the gate
+    like paid tickets (once only), use up seats from the ticket type, and their value is counted separately as
+    <strong>offline revenue</strong> &ndash; never mixed with online payments.</p>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-4"><div class="stat-card"><span class="icon"><i class="bi bi-qr-code"></i></span><div class="value">{{ summary.n }}</div><div class="label">Active offline QR codes</div></div></div>
+    <div class="col-6 col-md-4"><div class="stat-card"><span class="icon"><i class="bi bi-door-open"></i></span><div class="value">{{ summary.scanned }}</div><div class="label">Scanned at the gate</div></div></div>
+    <div class="col-12 col-md-4"><div class="stat-card"><span class="icon"><i class="bi bi-cash-stack"></i></span><div class="value">{{ summary.value|rs }}</div><div class="label">Offline (generated) value</div></div></div>
+  </div>
+
+  {% if ready %}
+  <div class="alert alert-success d-flex align-items-center justify-content-between flex-wrap gap-2" id="ready-box">
+    <span><i class="bi bi-check-circle me-1"></i> Batch <strong>#{{ ready.batch.pk }}</strong> is ready
+      ({% if ready.batch.design %}design &ldquo;{{ ready.batch.design.name }}&rdquo;{% else %}QR codes only{% endif %}, {{ ready.fmt|upper }}).
+      If the download did not start, use the button.</span>
+    <a href="{{ ready.url }}" class="btn btn-success btn-sm" id="ready-download"><i class="bi bi-download me-1"></i> Download {{ ready.fmt|upper }}{% if ready.fmt == "png" %} (ZIP){% endif %}</a>
+  </div>
+  {% endif %}
+
+  <div class="mt-card mt-card-body mb-4">
+    <h6 class="fw-bold mb-3"><i class="bi bi-plus-circle me-1 text-accent"></i> Generate a new batch</h6>
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <div class="row g-3">
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="{{ form.event.id_for_label }}">1. {{ form.event.label }}</label>
+          {% render_field form.event class="form-select" %}
+          {{ form.event.errors }}
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="{{ form.ticket_type.id_for_label }}">2. {{ form.ticket_type.label }}</label>
+          {% render_field form.ticket_type class="form-select" %}
+          <div class="form-text" id="tt-hint"></div>
+          {{ form.ticket_type.errors }}
+        </div>
+        <div class="col-6 col-md-3">{% include "auth/_field.html" with field=form.quantity wrap="" show_help=1 %}</div>
+        <div class="col-6 col-md-3">{% include "auth/_field.html" with field=form.unit_value wrap="" placeholder="Ticket price" %}</div>
+        <div class="col-12 col-md-6">{% include "auth/_field.html" with field=form.note wrap="" placeholder="e.g. Printed for Pokhara outlet" %}</div>
+      </div>
+      <p class="form-text mb-3">{{ form.unit_value.help_text }}</p>
+
+      <div class="row g-3 border-top pt-3">
+        <div class="col-12 col-lg-6">
+          <label class="form-label mb-1">5. Ticket design <span class="text-muted fw-normal">(optional &ndash; leave empty for plain QR codes)</span></label>
+          <div class="mb-2">
+            <label class="form-label small mb-1" for="{{ form.saved_design.id_for_label }}">{{ form.saved_design.label }}</label>
+            {% render_field form.saved_design class="form-select" %}
+            {{ form.saved_design.errors }}
+          </div>
+          <div>
+            <label class="form-label small mb-1" for="{{ form.design_image.id_for_label }}">{{ form.design_image.label }} <span class="text-muted">(PNG / JPG, {{ spec.w_px }}&times;{{ spec.h_px }} px)</span></label>
+            {% render_field form.design_image class="form-control" %}
+            {{ form.design_image.errors }}
+            <div class="form-text">Size {{ spec.w_mm }} &times; {{ spec.h_mm }} mm with the QR box empty &ndash;
+              <a href="{% url 'offline_design_template' 'pdf' %}">spec sheet for the designer</a>.</div>
+          </div>
+        </div>
+        <div class="col-12 col-lg-6">
+          <div id="design-preview" class="d-none">
+            <div class="small text-muted mb-1">Preview &ndash; the QR code is printed in the red box</div>
+            <div style="position:relative;aspect-ratio:{{ spec.w_mm }}/{{ spec.h_mm }};border:1px solid #d1d5db;border-radius:4px;overflow:hidden;background:#fff">
+              <img id="design-preview-img" alt="Design preview" style="width:100%;height:100%;object-fit:fill;display:block">
+              <div style="position:absolute;left:{{ spec.box_left_pct }}%;top:{{ spec.box_top_pct }}%;width:{{ spec.box_w_pct }}%;height:{{ spec.box_h_pct }}%;border:2px dashed #dc2626;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;color:#991b1b"><i class="bi bi-qr-code" style="font-size:1.6rem"></i></div>
+            </div>
+            <div class="small mt-1" id="design-check" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="col-12">
+          <label class="form-label mb-1">6. {{ form.output.label }}</label>
+          <div class="d-flex flex-wrap gap-3">
+            {% for radio in form.output %}
+            <div class="form-check">{{ radio.tag }}<label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary mt-3" data-confirm="Generate these tickets? Their seats will be removed from online sale."><i class="bi bi-download me-1"></i> Generate &amp; download</button>
+    </form>
+  </div>
+
+  <div class="mt-card mt-card-body mb-4" id="designs">
+    <h6 class="fw-bold mb-1"><i class="bi bi-palette me-1 text-accent"></i> Ticket designs (printed tickets)</h6>
+    <p class="text-muted small mb-3">Send the spec sheet to your designer. They make the artwork at the standard size and leave the QR box empty;
+      you upload it in step 5 above. Saved designs are listed here and can be reused for later batches.</p>
+
+    <div class="row g-3 align-items-center mb-3">
+      <div class="col-12 col-lg-5">
+        {# Scale drawing of the standard ticket with the QR box #}
+        <div style="position:relative;aspect-ratio:{{ spec.w_mm }}/{{ spec.h_mm }};border:2px solid #111827;border-radius:4px;background:repeating-linear-gradient(135deg,#f8fafc 0 10px,#eef2f7 10px 20px)">
+          <span class="small text-muted" style="position:absolute;left:4%;top:40%">Designer's artwork</span>
+          <div style="position:absolute;left:{{ spec.box_left_pct }}%;top:{{ spec.box_top_pct }}%;width:{{ spec.box_w_pct }}%;height:{{ spec.box_h_pct }}%;background:#fde2e2;border:2px solid #dc2626;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#991b1b;font-size:.7rem;line-height:1.2;text-align:center">
+            <i class="bi bi-qr-code" style="font-size:1.4rem"></i><b>QR box</b>{{ spec.box_w_mm }} &times; {{ spec.box_h_mm }} mm
+          </div>
+        </div>
+      </div>
+      <div class="col-12 col-lg-7 small">
+        <table class="table table-sm mb-2">
+          <tr><th class="fw-semibold">Ticket size</th><td>{{ spec.w_mm }} &times; {{ spec.h_mm }} mm &nbsp;<span class="text-muted">({{ spec.w_px }} &times; {{ spec.h_px }} px at {{ spec.dpi }} DPI)</span></td></tr>
+          <tr><th class="fw-semibold">QR box size</th><td>{{ spec.box_w_mm }} &times; {{ spec.box_h_mm }} mm &nbsp;<span class="text-muted">({{ spec.box_w_px }} &times; {{ spec.box_h_px }} px)</span></td></tr>
+          <tr><th class="fw-semibold">QR box position</th><td>{{ spec.box_left_mm }} mm from left, {{ spec.box_top_mm }} mm from top &nbsp;<span class="text-muted">(px: x {{ spec.box_left_px }}, y {{ spec.box_top_px }}) &middot; {{ spec.box_right_mm }} mm right / {{ spec.box_bottom_mm }} mm bottom margin</span></td></tr>
+          <tr><th class="fw-semibold">Safe margin</th><td>Keep text {{ spec.safe_mm }} mm from the edges (tickets are cut by hand). No bleed.</td></tr>
+        </table>
+        <div class="d-flex gap-2 flex-wrap">
+          <a href="{% url 'offline_design_template' 'pdf' %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-rulers me-1"></i> Spec sheet for designer (PDF)</a>
+          <a href="{% url 'offline_design_template' 'png' %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-image me-1"></i> Artboard template (PNG, {{ spec.w_px }}&times;{{ spec.h_px }})</a>
+        </div>
+      </div>
+    </div>
+
+
+    {% regroup designs by event as designs_by_event %}
+    {% for group in designs_by_event %}
+      <div class="border-top pt-2 mt-2">
+        <div class="small fw-semibold mb-2">{{ group.grouper.name }} <span class="text-muted fw-normal">&middot; {{ group.grouper.date|date:"d M Y" }}</span></div>
+        <div class="row g-3">
+          {% for d in group.list %}
+          <div class="col-12 col-md-6 col-xl-4">
+            <div style="position:relative;aspect-ratio:{{ spec.w_mm }}/{{ spec.h_mm }};border:1px solid #d1d5db;border-radius:4px;overflow:hidden;background:#fff">
+              <img src="{{ d.image.url }}" alt="{{ d.name }}" style="width:100%;height:100%;object-fit:fill;display:block">
+              <div title="The QR code is printed here" style="position:absolute;left:{{ spec.box_left_pct }}%;top:{{ spec.box_top_pct }}%;width:{{ spec.box_w_pct }}%;height:{{ spec.box_h_pct }}%;border:2px dashed #dc2626;background:rgba(255,255,255,.55)"></div>
+            </div>
+            <div class="d-flex align-items-center justify-content-between mt-1">
+              <span class="small"><b>{{ d.name }}</b> <span class="text-muted">&middot; {{ d.created_at|date:"d M Y" }}</span></span>
+              <form method="post" action="{% url 'offline_design_delete' d.pk %}" data-confirm="Delete the design {{ d.name }}?">{% csrf_token %}
+                <button class="btn btn-sm btn-link text-danger p-0"><i class="bi bi-trash"></i> Delete</button></form>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% empty %}
+      <p class="small text-muted mb-0">No designs yet. Upload one in step 5 when you generate a batch.</p>
+    {% endfor %}
+  </div>
+
+  <div class="d-flex align-items-end justify-content-between flex-wrap gap-2 mb-3" id="by-event">
+    <div>
+      <h2 class="h5 fw-bold mb-0">Offline sales by event</h2>
+      <p class="small text-muted mb-0">Value counts active codes only (voided codes excluded). Organizers see the same figures for their own events.</p>
+    </div>
+    <form method="get" action="#by-event" class="d-flex gap-2">
+      <select name="event" class="form-select form-select-sm" aria-label="Filter by event" onchange="this.form.submit()">
+        <option value="">All events</option>
+        {% for e in report_events %}<option value="{{ e.pk }}"{% if event_filter == e.pk|stringformat:"d" %} selected{% endif %}>{{ e.name }} ({{ e.date|date:"d M Y" }})</option>{% endfor %}
+      </select>
+      <button name="export" value="csv" class="btn btn-sm btn-outline-dark text-nowrap"><i class="bi bi-filetype-csv me-1"></i> CSV</button>
+    </form>
+  </div>
+  <div class="mb-4">{% include "ticket/partials/offline_breakdown.html" with show_organizer=1 %}</div>
+
+  <h2 class="h5 fw-bold mb-3">Batches{% if event_filter %} <small class="text-muted fw-normal">(filtered &middot; <a href="{% url 'offline_batches' %}#by-event">show all</a>)</small>{% endif %}</h2>
+  <div class="mt-card">
+    <div class="table-responsive">
+      <table class="table table-clean mb-0">
+        <thead><tr><th>Batch</th><th>Event / type</th><th>QR codes</th><th>Scanned</th><th>Value</th><th>Created</th><th class="text-end">Actions</th></tr></thead>
+        <tbody>
+        {% for b in batches %}
+          <tr>
+            <td><strong>#{{ b.pk }}</strong>{% if b.voided_at %} <span class="tag tag-danger">Voided</span>{% elif b.event.is_past %} <span class="tag tag-muted" title="The event is over: unused codes of this batch can no longer be scanned">Event ended</span>{% endif %}{% if b.note %}<br><small class="text-muted">{{ b.note }}</small>{% endif %}</td>
+            <td>{{ b.event.name }}<br><small class="text-muted">{{ b.ticket_type.name }} · {{ b.event.date|date:"d M Y" }}</small></td>
+            <td>{{ b.active }}{% if b.active != b.quantity %} <small class="text-muted">of {{ b.quantity }}</small>{% endif %}</td>
+            <td>{{ b.scanned }}</td>
+            <td>{{ b.unit_value|rs }} each<br><small class="text-muted">{{ b.active_value|rs }} total</small></td>
+            <td class="small">{{ b.created_at|date:"d M Y, h:i A" }}<br><small class="text-muted">{{ b.created_by.username|default:"-" }}</small></td>
+            <td class="text-end">
+              <div class="d-flex gap-2 justify-content-end flex-wrap">
+                {% if b.active %}
+                <form method="get" action="{% url 'offline_tickets' b.pk %}" class="d-flex gap-1 align-items-center">
+                  <select name="design" class="form-select form-select-sm" style="max-width:170px" aria-label="Design for batch {{ b.pk }}">
+                    <option value="">QR codes only</option>
+                    {% for d in b.designs %}<option value="{{ d.pk }}"{% if d.pk == b.design_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+                  </select>
+                  <button name="fmt" value="pdf" class="btn btn-sm btn-dark" title="Print sheet"><i class="bi bi-filetype-pdf"></i> PDF</button>
+                  <button name="fmt" value="png" class="btn btn-sm btn-outline-dark" title="ZIP with one PNG per ticket"><i class="bi bi-filetype-png"></i> PNG</button>
+                </form>
+                {% endif %}
+                {% if not b.voided_at %}
+                <form method="post" action="{% url 'offline_void' b.pk %}" data-confirm="Void batch #{{ b.pk }}? All UNUSED QR codes in it stop working at the gate and their seats go back on sale. Already-scanned tickets are kept.">{% csrf_token %}
+                  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-octagon me-1"></i> Void unused</button></form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-center text-muted py-4">No offline QR batches yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+{{ form.ticket_types_by_event|json_script:"tt-data" }}
+{{ form.designs_by_event|json_script:"design-data" }}
+<script>
+(function () {
+  // Step 1 event -> step 2 only that event's ticket types
+  const data = JSON.parse(document.getElementById("tt-data").textContent);
+  const ev = document.getElementById("{{ form.event.id_for_label }}");
+  const tt = document.getElementById("{{ form.ticket_type.id_for_label }}");
+  const val = document.getElementById("{{ form.unit_value.id_for_label }}");
+  const hint = document.getElementById("tt-hint");
+  const keep = tt.value;  // keep the choice after a form error
+
+  function fill() {
+    const list = data[ev.value] || [];
+    tt.innerHTML = "";
+    const first = document.createElement("option");
+    first.value = ""; first.textContent = ev.value ? "Select a ticket type…" : "Select an event first";
+    tt.appendChild(first);
+    list.forEach(function (t) {
+      const o = document.createElement("option");
+      o.value = t.id; o.textContent = t.label; o.dataset.price = t.price; o.dataset.left = t.left;
+      if (String(t.id) === keep) o.selected = true;
+      tt.appendChild(o);
+    });
+    tt.disabled = !ev.value;
+    if (ev.value && list.length === 1) tt.selectedIndex = 1;  // only one type: pick it
+    update();
+  }
+  function update() {
+    const o = tt.options[tt.selectedIndex];
+    if (o && o.value) {
+      val.placeholder = "Rs " + Number(o.dataset.price).toLocaleString() + " (ticket price)";
+      hint.textContent = o.dataset.left + " seats left for online sale before generating.";
+    } else { val.placeholder = "Ticket price"; hint.textContent = ""; }
+  }
+  ev.addEventListener("change", fill);
+  tt.addEventListener("change", update);
+  fill();
+
+  // Step 5: saved designs of the chosen event + preview of the chosen / uploaded artwork
+  const designs = JSON.parse(document.getElementById("design-data").textContent);
+  const saved = document.getElementById("{{ form.saved_design.id_for_label }}");
+  const upload = document.getElementById("{{ form.design_image.id_for_label }}");
+  const box = document.getElementById("design-preview"), img = document.getElementById("design-preview-img");
+  const check = document.getElementById("design-check");
+  const savedUrls = {};
+  Object.keys(designs).forEach(function (k) { designs[k].forEach(function (d) { savedUrls[d.id] = d.url; }); });
+  const keepDesign = saved.value;
+  const RATIO = {{ spec.w_mm }} / {{ spec.h_mm }}, WANT_W = {{ spec.w_px }}, WANT_H = {{ spec.h_px }};
+
+  function fillDesigns() {
+    const list = designs[ev.value] || [];
+    saved.innerHTML = "";
+    const none = document.createElement("option");
+    none.value = ""; none.textContent = list.length ? "No saved design" : "No saved designs for this event";
+    saved.appendChild(none);
+    list.forEach(function (d) {
+      const o = document.createElement("option");
+      o.value = d.id; o.textContent = d.name;
+      if (String(d.id) === keepDesign) o.selected = true;
+      saved.appendChild(o);
+    });
+    saved.disabled = !list.length;
+    preview();
+  }
+  function show(src, note, cls) {
+    if (!src) { box.classList.add("d-none"); return; }
+    img.src = src; box.classList.remove("d-none");
+    check.className = "small mt-1 " + (cls || "text-muted"); check.textContent = note || "";
+  }
+  function preview() {
+    const f = upload.files && upload.files[0];
+    if (f) {
+      const url = URL.createObjectURL(f), probe = new Image();
+      probe.onload = function () {
+        const w = probe.naturalWidth, h = probe.naturalHeight, off = Math.abs(w / h - RATIO) / RATIO;
+        if (off > 0.02) show(url, "This image is " + w + " × " + h + " px - wrong shape. It must be " + WANT_W + " × " + WANT_H + " px.", "text-danger");
+        else if (w < WANT_W * 0.6) show(url, w + " × " + h + " px - low resolution, may print blurry.", "text-warning");
+        else show(url, w + " × " + h + " px - OK. Check the QR box does not cover the design.", "text-success");
+      };
+      probe.src = url;
+    } else if (saved.value && savedUrls[saved.value]) {
+      show(savedUrls[saved.value], "Saved design");
+    } else { show(null); }
+  }
+  ev.addEventListener("change", fillDesigns);
+  saved.addEventListener("change", preview);
+  upload.addEventListener("change", preview);
+  fillDesigns();
+
+  // After generating: start the download once
+  const dl = document.getElementById("ready-download");
+  if (dl) {
+    window.location.href = dl.href;
+    if (window.history.replaceState) window.history.replaceState(null, "", window.location.pathname);
+  }
+})();
+</script>
+{% endblock %}

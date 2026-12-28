@@ -1,0 +1,51 @@
+{% comment %}Shared scan log: used by the scanner's own "My scans" page and the organizer's gate staff page.
+Needs: stats, by_event, scans, when, and base_url (the page URL without ?when=).{% endcomment %}
+<div class="row g-2 g-md-3 mb-3">
+  <div class="col-4"><div class="stat-card"><div class="value text-success">{{ stats.today_admitted }}</div><div class="label">Admitted today</div></div></div>
+  <div class="col-4"><div class="stat-card"><div class="value">{{ stats.today_total }}</div><div class="label">Scans today</div></div></div>
+  <div class="col-4"><div class="stat-card"><div class="value">{{ stats.all_admitted }}</div><div class="label">Admitted (all time)</div></div></div>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <div class="d-flex gap-2">
+    <a href="{{ base_url }}?when=today" class="pill {% if when == 'today' %}active{% endif %}">Today</a>
+    <a href="{{ base_url }}?when=all" class="pill {% if when == 'all' %}active{% endif %}">All time</a>
+  </div>
+  {% if stats.rejected %}<small class="text-muted">{{ stats.rejected }} rejected scan{{ stats.rejected|pluralize }} {% if when == 'today' %}today{% endif %}</small>{% endif %}
+</div>
+
+{% if by_event %}
+<div class="mt-card mb-3">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0">
+      <thead><tr><th>Event</th><th>Admitted</th><th>All scans</th></tr></thead>
+      <tbody>{% for e in by_event %}<tr><td>{{ e.ticket__ticket_type__event__name }}</td><td class="fw-semibold text-success">{{ e.admitted }}</td><td>{{ e.total }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="mt-card">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0">
+      <thead><tr><th>Time</th><th>Ticket</th><th>Event / type</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for s in scans %}
+        <tr>
+          <td class="small">{{ s.scanned_at|date:"d M, h:i:s A" }}</td>
+          <td class="small">{{ s.ticket.display_number }}{% if s.ticket.is_offline %} <span class="tag tag-muted">Offline</span>{% endif %}</td>
+          <td>{{ s.ticket.ticket_type.event.name }}<br><small class="text-muted">{{ s.ticket.ticket_type.name }}</small></td>
+          <td>{% if s.result == 'valid' %}<span class="tag tag-success">Admitted</span>
+              {% elif s.result == 'already_used' %}<span class="tag">Already used</span>
+              {% elif s.result == 'too_early' %}<span class="tag">Too early</span>
+              {% elif s.result == 'expired' %}<span class="tag tag-danger">Expired</span>
+              {% elif s.result == 'cancelled' %}<span class="tag tag-danger">Cancelled</span>
+              {% elif s.result == 'not_paid' %}<span class="tag tag-danger">Not paid</span>
+              {% else %}<span class="tag tag-danger">{{ s.result }}</span>{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="4" class="text-center text-muted py-4">No scans {% if when == 'today' %}today{% else %}yet{% endif %}.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if scans|length == 300 %}<p class="small text-muted mt-2">Showing the latest 300 scans.</p>{% endif %}

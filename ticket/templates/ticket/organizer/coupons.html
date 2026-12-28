@@ -1,0 +1,63 @@
+{% extends "ticket/organizer/_base.html" %}
+{% load mt_tags widget_tweaks %}
+{% block title %}Coupons{% endblock %}
+{% block org_content %}
+<h1 class="section-title mb-1">Coupons</h1>
+<p class="small text-muted mb-3">Create discount codes for your own events. The discount on coupons you create is
+  <strong>deducted from your payout</strong>. Coupons that MeroTicket runs for promotion are paid by MeroTicket
+  (or shared, as agreed) and are listed separately below.</p>
+
+<div class="mt-card mb-4">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0">
+      <thead><tr><th>Code</th><th>Event</th><th>Discount</th><th>Used</th><th>Valid until</th><th>Status</th><th class="text-end"></th></tr></thead>
+      <tbody>
+      {% for c in items %}
+        <tr>
+          <td class="fw-semibold">{{ c.code }}{% if c.description %}<br><small class="text-muted">{{ c.description }}</small>{% endif %}</td>
+          <td>{{ c.event.name }}</td>
+          <td>{% if c.discount_type == 'percent' %}{{ c.discount_value|floatformat:-2 }}%{% if c.max_discount %} (max {{ c.max_discount|rs }}){% endif %}{% else %}{{ c.discount_value|rs }}{% endif %}</td>
+          <td>{{ c.used_count }}{% if c.usage_limit %} / {{ c.usage_limit }}{% endif %}</td>
+          <td class="small">{{ c.end_date|date:"d M Y, h:i A"|default:"No end date" }}</td>
+          <td>{% if c.active %}<span class="tag tag-success">Active</span>{% else %}<span class="tag tag-muted">Off</span>{% endif %}</td>
+          <td class="text-end"><form method="post" action="{% url 'organizer_coupon_toggle' c.pk %}">{% csrf_token %}<button class="btn btn-sm btn-outline-dark">{% if c.active %}Turn off{% else %}Turn on{% endif %}</button></form></td>
+        </tr>
+      {% empty %}<tr><td colspan="7" class="text-center text-muted py-4">You haven't created any coupons yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if platform_items %}
+<h2 class="h6 fw-bold mb-2">MeroTicket coupons on your events</h2>
+<div class="mt-card mb-4"><div class="table-responsive"><table class="table table-clean mb-0">
+  <thead><tr><th>Code</th><th>Event</th><th>Discount</th><th>Who pays the discount</th><th>Used</th></tr></thead>
+  <tbody>{% for c in platform_items %}<tr><td class="fw-semibold">{{ c.code }}</td><td>{{ c.event.name }}</td>
+    <td>{% if c.discount_type == 'percent' %}{{ c.discount_value|floatformat:-2 }}%{% else %}{{ c.discount_value|rs }}{% endif %}</td>
+    <td>{% if c.funded_by == 'platform' %}MeroTicket{% elif c.funded_by == 'shared' %}Shared: MeroTicket {{ c.platform_share_percent|floatformat:-2 }}%, you the rest{% else %}You{% endif %}</td>
+    <td>{{ c.used_count }}{% if c.usage_limit %} / {{ c.usage_limit }}{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+
+<div class="mt-card mt-card-body">
+  <h6 class="fw-bold mb-3"><i class="bi bi-plus-circle me-1 text-accent"></i> Create a coupon</h6>
+  <form method="post" novalidate autocomplete="off">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="row g-3">
+      <div class="col-md-4">{% include "auth/_field.html" with field=form.code wrap="" placeholder="e.g. ROCK15" %}</div>
+      <div class="col-md-8"><label class="form-label" for="{{ form.event.id_for_label }}">{{ form.event.label }}</label>{% render_field form.event class="form-select" %}{{ form.event.errors }}</div>
+      <div class="col-12">{% include "auth/_field.html" with field=form.description wrap="" placeholder="Optional note, e.g. Student offer" %}</div>
+      <div class="col-6 col-md-3"><label class="form-label" for="{{ form.discount_type.id_for_label }}">{{ form.discount_type.label }}</label>{% render_field form.discount_type class="form-select" %}</div>
+      <div class="col-6 col-md-3">{% include "auth/_field.html" with field=form.discount_value wrap="" %}</div>
+      <div class="col-6 col-md-3">{% include "auth/_field.html" with field=form.max_discount wrap="" %}</div>
+      <div class="col-6 col-md-3">{% include "auth/_field.html" with field=form.min_order_amount wrap="" %}</div>
+      <div class="col-6 col-md-4">{% include "auth/_field.html" with field=form.start_date wrap="" %}</div>
+      <div class="col-6 col-md-4">{% include "auth/_field.html" with field=form.end_date wrap="" %}</div>
+      <div class="col-12 col-md-4">{% include "auth/_field.html" with field=form.usage_limit wrap="" %}</div>
+      <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" name="active" id="id_active" {% if form.active.value %}checked{% endif %}><label class="form-check-label" for="id_active">Active</label></div></div>
+    </div>
+    <button class="btn btn-primary mt-3"><i class="bi bi-ticket-perforated me-1"></i> Create coupon</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Checkout{% endblock %}
+{% block navbar %}{% include "ticket/partials/navbar.html" with bordered=1 %}{% endblock %}
+
+{% block content %}
+<section class="container section-sm">
+  <a href="{% if banner_event %}{{ banner_event.get_absolute_url }}{% else %}{% url 'cart' %}{% endif %}" class="back-link mt-3"><i class="bi bi-arrow-left"></i> Back To Tickets</a>
+  <h1 class="page-title mt-4">Checkout</h1>
+  {% include "ticket/partials/stepper.html" with step=2 %}
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="panel">
+        {% if not user.is_authenticated %}
+          {% include "auth/_login_form.html" with title_id="coLogin" login_next=request.get_full_path %}
+          <div class="text-center mt-4">
+            <button class="btn btn-outline-dark btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#guestBox" aria-expanded="{% if show_guest %}true{% else %}false{% endif %}">
+              <i class="bi bi-person-walking me-1"></i> Continue as guest
+            </button>
+          </div>
+          <div class="collapse {% if show_guest %}show{% endif %} mt-4" id="guestBox">
+        {% else %}
+          <div class="panel-title"><i class="bi bi-person-check fs-3"></i> YOUR DETAILS</div>
+          <p class="panel-sub mb-4">Your e-tickets will be sent to this email.</p>
+          <div>
+        {% endif %}
+            <form method="post" id="checkout-form" novalidate>
+              {% csrf_token %}
+              {% if direct %}<input type="hidden" name="direct" value="1">{% endif %}
+              <label class="form-label required" for="id_name">Full Name</label>
+              <div class="input-icon mb-3"><i class="bi bi-person"></i><input type="text" name="name" id="id_name" class="form-control {% if form.name.errors %}is-invalid{% endif %}" placeholder="Enter your full name" value="{{ form.name.value|default:'' }}"></div>
+              {{ form.name.errors }}
+              <label class="form-label required" for="id_email">Email Address</label>
+              <div class="input-icon mb-3"><i class="bi bi-envelope-fill"></i><input type="email" name="email" id="id_email" class="form-control {% if form.email.errors %}is-invalid{% endif %}" placeholder="example@gmail.com" value="{{ form.email.value|default:'' }}"></div>
+              {{ form.email.errors }}
+              <label class="form-label required" for="id_phone">Phone Number</label>
+              <div class="input-icon mb-3"><i class="bi bi-telephone-fill"></i><input type="tel" name="phone" id="id_phone" class="form-control {% if form.phone.errors %}is-invalid{% endif %}" placeholder="98********" value="{{ form.phone.value|default:'' }}"></div>
+              {{ form.phone.errors }}
+              <div class="form-check mt-3">
+                <input class="form-check-input {% if form.agree.errors %}is-invalid{% endif %}" type="checkbox" name="agree" id="id_agree" {% if form.agree.value %}checked{% endif %}>
+                <label class="form-check-label small" for="id_agree">I agree to the <a href="{% url 'terms' %}" target="_blank">Terms and Conditions</a>,
+                  the <a href="{% url 'page' 'refund-policy' %}" target="_blank">Refund policy</a> and the event's refund rule below</label>
+              </div>
+              {{ form.agree.errors }}
+              <ul class="small text-muted mt-2 mb-0 ps-3">
+                {% for e in policy_events %}<li><strong>{{ e.name }}:</strong> {{ e.refund_text }}{% if e.refund_deadline %} (until {{ e.refund_deadline|date:"d M Y, h:i A" }}){% endif %}
+                  {% if e.allow_transfers %}Transfers allowed.{% else %}Non-transferable.{% endif %}</li>{% endfor %}
+              </ul>
+            </form>
+          </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="panel">
+        {% include "ticket/partials/order_side.html" %}
+        <form method="post" action="{% url 'coupon_apply' %}" class="mb-4">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          {% if direct %}<input type="hidden" name="direct" value="1">{% endif %}
+          {% if coupon %}
+            <div class="d-flex justify-content-between align-items-center p-2 rounded bg-accent-soft small">
+              <span><i class="bi bi-tag-fill text-accent"></i> Promo <strong>{{ coupon.code }}</strong> applied</span>
+              <button name="remove" value="1" class="btn btn-sm btn-link text-danger p-0">Remove</button>
+            </div>
+          {% else %}
+            <div class="input-group input-group-sm">
+              <input type="text" name="code" class="form-control" placeholder="Promo code" style="text-transform:uppercase" aria-label="Promo code">
+              <button class="btn btn-outline-dark">Apply</button>
+            </div>
+          {% endif %}
+        </form>
+        <div class="text-center">
+          <button type="submit" form="checkout-form" class="btn btn-primary px-5" id="pay-btn"
+                  {% if not user.is_authenticated %}onclick="var g=document.getElementById('guestBox'); if(g && !g.classList.contains('show')){bootstrap.Collapse.getOrCreateInstance(g).show(); document.getElementById('id_name').focus(); return false;}"{% endif %}>
+            CONTINUE TO PAYMENT <i class="bi bi-arrow-right ms-1"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

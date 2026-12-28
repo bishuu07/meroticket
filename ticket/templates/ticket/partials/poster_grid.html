@@ -1,0 +1,34 @@
+{% load mt_tags %}
+{# Upcoming events: full-colour cards. Desktop = bento grid (first card large); phones = swipeable row. #}
+<div class="up-grid" data-count="{{ events|length }}">
+  {% for event in events %}
+  <a href="{{ event.get_absolute_url }}" class="up-card{% if forloop.first %} up-feature{% endif %}">
+    <div class="up-media">
+      {% if event.image %}
+        <img class="up-backdrop" src="{{ event.image.url }}" alt="" aria-hidden="true" loading="lazy">
+        <img class="up-img" src="{{ event.image.url }}" alt="{{ event.name }}" loading="lazy">
+      {% else %}<div class="up-noimg"><i class="bi bi-calendar2-event"></i></div>{% endif %}
+      <div class="up-date" aria-label="{{ event.date|date:'l, d F Y' }}">
+        <b>{{ event.date|date:"d" }}</b><span>{{ event.date|date:"M"|upper }}</span><small>{{ event.date|date:"D"|upper }}</small>
+      </div>
+      {% if event.days_left is not None %}
+      <span class="up-when"><i class="bi {% if event.days_left <= 1 %}bi-lightning-charge-fill{% else %}bi-hourglass-split{% endif %}"></i> {{ event.when_label }}</span>
+      {% endif %}
+    </div>
+    <div class="up-body">
+      {% if event.category %}<span class="up-cat">{% if event.category.icon %}{{ event.category.icon }} {% endif %}{{ event.category.name }}</span>{% endif %}
+      <h3 class="up-title">{{ event.name }}</h3>
+      <div class="up-meta">
+        <span><i class="bi bi-clock"></i> {{ event.date|date:"g:i A" }} onwards</span>
+        <span><i class="bi bi-geo-alt-fill"></i> {{ event.location|default:event.city|default:"Nepal"|truncatechars:34 }}</span>
+      </div>
+      <div class="up-foot">
+        {% with p=event.min_price %}
+        <span class="up-price">{% if event.total_available <= 0 %}<em class="sold">Sold out</em>{% elif p is None %}<em>Coming soon</em>{% elif p == 0 %}<b>Free</b>{% else %}<small>From</small> <b>{{ p|rs }}</b>{% endif %}</span>
+        {% endwith %}
+        <span class="up-cta">Get tickets <i class="bi bi-arrow-right"></i></span>
+      </div>
+    </div>
+  </a>
+  {% endfor %}
+</div>

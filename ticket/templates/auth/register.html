@@ -1,0 +1,3 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Create account{% endblock %}
+{% block form %}{% include "auth/_register_form.html" with register_form=form register_next=next_url in_modal_page=1 %}{% endblock %}

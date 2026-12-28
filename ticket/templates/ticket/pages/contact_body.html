@@ -1,0 +1,10 @@
+<div class="row g-4">
+  {% if siteinfo.phone_number %}<div class="col-md-4"><div class="panel text-center"><i class="bi bi-telephone-fill fs-2 text-accent"></i><h3 class="h6 fw-bold mt-2">Call us</h3><p class="mb-0">{{ siteinfo.phone_number }}{% if siteinfo.phone_number2 %}<br>{{ siteinfo.phone_number2 }}{% endif %}</p></div></div>{% endif %}
+  {% if siteinfo.email %}<div class="col-md-4"><div class="panel text-center"><i class="bi bi-envelope-fill fs-2 text-accent"></i><h3 class="h6 fw-bold mt-2">Email</h3><p class="mb-0"><a href="mailto:{{ siteinfo.email }}">{{ siteinfo.email }}</a></p></div></div>{% endif %}
+  <div class="col-md-4"><div class="panel text-center"><i class="bi bi-geo-alt-fill fs-2 text-accent"></i><h3 class="h6 fw-bold mt-2">Visit</h3><p class="mb-0">{{ siteinfo.address|default:"Nepal" }}</p></div></div>
+</div>
+<div class="cta-yellow mt-5">
+  <h4>Want to host your own event?</h4>
+  <p class="small mb-3">We're here to help you manage tickets and connect with your audience.</p>
+  <a href="{% url 'organizer_apply' %}" class="btn btn-navy px-5">BECOME AN ORGANIZER</a>
+</div>

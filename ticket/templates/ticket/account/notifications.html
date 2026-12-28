@@ -1,0 +1,20 @@
+{% extends "ticket/account/_base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block account_content %}
+<h1 class="section-title mb-3">Notifications</h1>
+<div class="mt-card overflow-hidden">
+  {% for n in items %}
+  <div class="d-flex gap-3 p-3 {% if not forloop.last %}border-bottom{% endif %} {% if not n.is_read %}bg-accent-soft{% endif %}">
+    <span class="avatar" style="background:rgba(245,180,0,.14);color:var(--mt-accent-600)"><i class="bi bi-bell"></i></span>
+    <div class="flex-grow-1">
+      <div class="fw-semibold">{{ n.title }}</div>
+      <div class="small">{{ n.message|linebreaksbr }}</div>
+      <small class="text-muted">{{ n.created_at|timesince }} ago</small>
+    </div>
+    {% if n.link %}<a href="{{ n.link }}" class="btn btn-sm btn-outline-dark align-self-center">View</a>{% endif %}
+  </div>
+  {% empty %}
+  <div class="empty-state"><i class="bi bi-bell-slash"></i><h5 class="mt-3 text-dark">No notifications</h5><p>You are all caught up.</p></div>
+  {% endfor %}
+</div>
+{% endblock %}

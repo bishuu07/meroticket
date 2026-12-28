@@ -1,0 +1,3 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Log in{% endblock %}
+{% block form %}{% include "auth/_login_form.html" with login_form=form login_next=next in_modal_page=1 %}{% endblock %}

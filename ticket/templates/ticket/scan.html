@@ -1,0 +1,451 @@
+{% extends "ticket/base.html" %}
+{% load static %}
+{% block title %}Ticket scanner{% endblock %}
+{% block footer %}{% endblock %}
+{% block navbar %}{% include "ticket/partials/navbar.html" with bordered=1 %}{% endblock %}
+{% block content %}
+<section class="container scan-page" style="max-width:560px">
+  <!-- Compact header: title + today's counters on one line, so the camera is visible without scrolling -->
+  <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+    <h1 class="h5 fw-bold m-0"><i class="bi bi-qr-code-scan me-1 text-accent"></i> Ticket scanner</h1>
+    <div class="scan-counts small">
+      <span title="Admitted today (you)"><i class="bi bi-check-circle-fill text-success"></i> <b id="count-valid">{{ today_valid }}</b></span>
+      <span title="Scans today (you)"><i class="bi bi-upc-scan"></i> <b id="count-total">{{ today_total }}</b></span>
+      <a href="{% url 'scanner_log' %}" class="text-accent" title="My scans"><i class="bi bi-list-check"></i> My scans</a>
+    </div>
+  </div>
+
+  <!-- Problems detected before/while starting the camera -->
+  <div id="cam-help"></div>
+
+  <div class="scan-cam">
+    <div id="reader"></div>
+    <div class="scan-hint" id="scan-hint">Hold the QR code inside the box</div>
+  </div>
+
+  <div class="d-flex gap-2 flex-wrap justify-content-center align-items-center mt-2" id="cam-controls" style="display:none!important">
+    <div class="btn-group btn-group-sm" id="zoom-group" role="group" aria-label="Zoom" style="display:none"></div>
+    <button id="torch-btn" class="btn btn-sm btn-outline-dark" style="display:none"><i class="bi bi-lightbulb"></i> Flash</button>
+    <button id="restart-btn" class="btn btn-sm btn-outline-dark"><i class="bi bi-arrow-repeat"></i> Restart</button>
+    <select id="cam-select" class="form-select form-select-sm" style="max-width:190px" aria-label="Choose camera"></select>
+  </div>
+
+  <details class="mt-3 scan-fallback">
+    <summary class="small text-muted">Camera not working? Take a photo or type the ticket number</summary>
+    <div class="d-grid gap-2 mt-2">
+      <label class="btn btn-outline-dark mb-0"><i class="bi bi-camera me-1"></i> Take a photo of the QR code
+        <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
+      </label>
+      <form id="manual-form" class="d-flex gap-2">
+        <input type="text" id="manual-code" class="form-control" placeholder="Ticket no. e.g. EVT-2026-000012" autocomplete="off" aria-label="Ticket number">
+        <button class="btn btn-outline-dark text-nowrap">Verify</button>
+      </form>
+    </div>
+  </details>
+  <div id="file-reader" style="display:none"></div>
+</section>
+
+<!-- Full-screen result over the camera: no scrolling. Tap anywhere to scan the next ticket. -->
+<div id="scan-overlay" class="scan-overlay" role="alert" aria-live="assertive" hidden>
+  <div class="scan-overlay-inner">
+    <div class="big"><i id="ov-icon" class="bi"></i></div>
+    <div id="ov-title" class="ov-title"></div>
+    <div id="ov-extra" class="ov-extra"></div>
+    <div id="ov-tap" class="ov-tap">Tap anywhere to scan next</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'ticket/vendor/html5-qrcode.min.js' %}"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const helpEl = $("cam-help"), overlay = $("scan-overlay");
+  const camSelect = $("cam-select"), torchBtn = $("torch-btn"), controls = $("cam-controls"), zoomGroup = $("zoom-group");
+  let scanner = null, busy = false, torchOn = false, wakeLock = null, autoNext = null;
+  let lastText = "", lastAt = 0;           // ignore the same QR for a few seconds (ticket still in front of the camera)
+  const REPEAT_MS = 4000, VALID_AUTO_NEXT_MS = 1500;
+
+  function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : s; return d.innerHTML; }
+  function help(html, kind) { helpEl.innerHTML = html ? `<div class="alert alert-${kind || "warning"} small py-2">${html}</div>` : ""; }
+
+  // ---------- 1. Environment checks (the usual reasons a camera "doesn't work") ----------
+  const ua = navigator.userAgent || "";
+  const inApp = /FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|musical_ly|TikTok|Snapchat|WhatsApp/i.test(ua);
+  const isAndroid = /Android/i.test(ua), isIOS = /iPhone|iPad|iPod/i.test(ua);
+
+  if (inApp) {
+    const url = location.href;
+    const chrome = isAndroid ? `<a class="btn btn-sm btn-primary mt-2" href="intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end">Open in Chrome</a>` : "";
+    help(`<b>This app's built-in browser blocks the camera.</b> Open this page in ${isIOS ? "Safari" : "Chrome"}:
+          tap <b>⋮</b> / <b>…</b> → <b>Open in browser</b>.<br>${chrome}
+          <button class="btn btn-sm btn-outline-dark mt-2" onclick="navigator.clipboard && navigator.clipboard.writeText('${url}'); this.textContent='Link copied!'">Copy link</button>`);
+  } else if (!window.isSecureContext) {
+    help("<b>Camera needs a secure (https://) link.</b> Open the scanner using the <b>https://</b> address of the site.", "danger");
+  } else if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    help("<b>This browser can't use the camera.</b> Update Chrome/Safari, or use <b>Take a photo</b> / ticket number below.", "danger");
+  }
+
+  // ---------- 2. Verification + full-screen result ----------
+  function onScan(text) {
+    const now = Date.now();
+    if (busy || (text === lastText && now - lastAt < REPEAT_MS)) return;
+    lastText = text; lastAt = now;
+    verify(text);
+  }
+
+  async function verify(text) {
+    if (busy) return;
+    busy = true;
+    if (scannerState() === READER_STATE.SCANNING) { try { scanner.pause(true); } catch (e) {} }
+    showOverlay("checking", "Checking…");
+    try {
+      const r = await fetch("{% url 'verify_ticket' %}", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": "{{ csrf_token }}" },
+        body: JSON.stringify({ qr_data: text })
+      });
+      if (r.redirected || r.status === 401 || !(r.headers.get("content-type") || "").includes("json")) {
+        // Session ended (e.g. the phone was off for a long time): send them to log in again
+        showOverlay("invalid", "Session expired", { note: "Log in again to continue scanning." });
+        setTimeout(function () { location.href = "{% url 'login' %}?next={{ request.path|urlencode }}"; }, 1500);
+        return;
+      }
+      const d = await r.json();
+      $("count-total").textContent = +$("count-total").textContent + 1;
+      if (d.status === "valid") { $("count-valid").textContent = +$("count-valid").textContent + 1; showOverlay("valid", "Entry allowed", d); }
+      else if (d.status === "used") showOverlay("used", d.message || "Already used", d);
+      else if (d.status === "too_early") showOverlay("too_early", "Too early", d);
+      else showOverlay("invalid", d.message || "Invalid ticket", d);
+    } catch (e) {
+      showOverlay("invalid", "No internet – try again");
+    }
+  }
+
+  function showOverlay(status, title, d) {
+    const icons = { checking: "bi-hourglass-split", valid: "bi-check-circle-fill", used: "bi-exclamation-triangle-fill",
+                    too_early: "bi-clock-fill", invalid: "bi-x-circle-fill" };
+    let extra = "";
+    if (d && d.event) extra += `<div class="ov-event">${esc(d.event)} · ${esc(d.type || "")}</div>`;
+    if (d && (d.holder || d.ticket_number)) extra += `<div>${esc(d.holder || "")}${d.holder && d.ticket_number ? " · " : ""}${esc(d.ticket_number || "")}</div>`;
+    if (d && d.valid_from) extra += `<div>Valid from ${esc(d.valid_from)}</div>`;
+    if (d && d.note) extra += `<div>${esc(d.note)}</div>`;
+    overlay.className = "scan-overlay " + status;
+    $("ov-icon").className = "bi " + icons[status];
+    $("ov-title").textContent = title;
+    $("ov-extra").innerHTML = extra;
+    $("ov-tap").style.display = status === "checking" ? "none" : "";
+    overlay.hidden = false;
+    clearTimeout(autoNext);
+    if (status === "checking") return;
+    if (navigator.vibrate) navigator.vibrate(status === "valid" ? 80 : [120, 80, 120]);
+    // Valid tickets clear by themselves; problems stay until the staff taps (so they are noticed)
+    if (status === "valid") autoNext = setTimeout(next, VALID_AUTO_NEXT_MS);
+  }
+
+  function next() {
+    if (overlay.classList.contains("checking")) return;
+    clearTimeout(autoNext);
+    overlay.hidden = true;
+    busy = false;
+    lastAt = Date.now();  // the same QR is ignored for a few seconds from NOW (it may still be in front of the camera)
+    if (scannerState() === READER_STATE.PAUSED) { try { scanner.resume(); } catch (e) {} }
+  }
+  overlay.addEventListener("click", next);
+
+  // ---------- 3. Camera: fast QR-only decoding, main back camera, autofocus, zoom ----------
+  const scanConfig = {
+    fps: 15,
+    disableFlip: true,  // printed/phone QR codes are never mirrored: halves the work per frame
+    // Scan box adapts to the screen (a fixed size crashes on narrow phones)
+    qrbox: function (w, h) { const s = Math.max(160, Math.floor(Math.min(w, h) * 0.75)); return { width: s, height: s }; },
+  };
+
+  // Ask for the MAIN back camera (not an ultra-wide/macro lens) at a sharp but fast resolution.
+  function constraintsFor(deviceId) {
+    const c = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    if (deviceId) c.deviceId = { exact: deviceId }; else c.facingMode = { ideal: "environment" };
+    return c;
+  }
+
+  function explain(err) {
+    const msg = String((err && (err.name || err.message)) || err || "");
+    if (/NotAllowed|Permission|denied/i.test(msg)) {
+      return isIOS
+        ? "<b>Camera permission is blocked.</b> iPhone: <b>Settings → Safari → Camera → Allow</b> (or tap <b>aA</b> in the address bar → Website Settings → Camera → Allow), then reload."
+        : "<b>Camera permission is blocked.</b> Tap the <b>🔒 lock icon</b> next to the address → <b>Permissions → Camera → Allow</b>, then tap Restart.";
+    }
+    if (/NotReadable|TrackStart|Could not start/i.test(msg)) return "<b>The camera is being used by another app</b> (video call, camera app…). Close it, then tap Restart.";
+    if (/NotFound|DevicesNotFound|Overconstrained|no camera/i.test(msg)) return "<b>No usable camera found.</b> Try another camera from the list, or use Take a photo below.";
+    return "<b>Couldn't start the camera</b> (" + esc(msg.slice(0, 120)) + "). Tap Restart, or use Take a photo / ticket number below.";
+  }
+
+  function makeScanner() {
+    const opts = { verbose: false,
+                   // Use the phone's built-in QR reader when available (much faster on Android Chrome)
+                   experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
+    if (window.Html5QrcodeSupportedFormats) opts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];  // QR only
+    return new Html5Qrcode("reader", opts);
+  }
+
+  // ---- Camera lifecycle. A failed or interrupted start can leave the library "half started"; starting
+  // again on that instance fails with "Cannot clear while scan is ongoing". So: one start at a time,
+  // and a clean reset (release camera + fresh scanner element) before every new attempt.
+  const READER_STATE = { NOT_STARTED: 1, SCANNING: 2, PAUSED: 3 };
+  function scannerState() { try { return scanner && scanner.getState ? scanner.getState() : 0; } catch (e) { return 0; } }
+  function isRunning() { const s = scannerState(); return s === READER_STATE.SCANNING || s === READER_STATE.PAUSED; }
+  function releaseTracks() {
+    document.querySelectorAll("#reader video").forEach(function (v) {
+      if (v.srcObject) { v.srcObject.getTracks().forEach(function (tr) { try { tr.stop(); } catch (e) {} }); v.srcObject = null; }
+    });
+  }
+  async function resetScanner() {
+    if (scanner) {
+      if (isRunning()) { try { await scanner.stop(); } catch (e) {} }
+      try { scanner.clear(); } catch (e) {}
+    }
+    releaseTracks();
+    const old = $("reader"), fresh = document.createElement("div");
+    fresh.id = "reader";
+    old.replaceWith(fresh);  // brand-new element + instance: no leftover state from a failed start
+    scanner = makeScanner();
+  }
+
+  async function startWith(deviceId) {
+    await resetScanner();
+    const cfg = Object.assign({}, scanConfig, { videoConstraints: constraintsFor(deviceId) });
+    await scanner.start(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "environment" }, cfg, onScan, function () {});
+    help("");
+    afterStart();
+  }
+
+  // Swapping the camera view during a restart makes the old <video>.play() promise reject with
+  // AbortError - expected and harmless, so don't report it as an error.
+  window.addEventListener("unhandledrejection", function (e) {
+    if (e.reason && e.reason.name === "AbortError") e.preventDefault();
+  });
+
+  // Inactivity logout (app.js): an open scanner with the camera running counts as active, so gate
+  // staff waiting between ticket holders are not logged out after 8 minutes.
+  window.MT_KEEPALIVE = function () { return isRunning() && document.visibilityState === "visible"; };
+
+  let autoRestarts = [];  // timestamps of automatic restarts (capped so it can never loop)
+  let starting = null;   // one start at a time: extra taps on Restart while starting are ignored
+  function start() {
+    if (!starting) starting = doStart().finally(function () { starting = null; });
+    return starting;
+  }
+
+  async function doStart() {
+    if (typeof Html5Qrcode === "undefined") { help("Scanner failed to load. Check internet and reload the page.", "danger"); return; }
+    if (!navigator.mediaDevices || !window.isSecureContext) return;
+    help('<span class="spinner-border spinner-border-sm me-2"></span>Starting camera… if your phone asks, tap <b>Allow</b>.', "info");
+    const slow = setTimeout(function () {
+      if (!isRunning()) {
+        help("<b>Camera hasn't started yet.</b> Look for a permission pop-up and tap <b>Allow</b>. If none appears, tap " +
+             "<b>Restart</b>, close other apps using the camera, or use <b>Take a photo</b> below.", "warning");
+        controls.style.removeProperty("display");
+      }
+    }, 8000);
+    const saved = localStorageGet("mt-cam");
+    // Try in order: the camera the staff picked before → main back camera (browser's choice) → any camera.
+    // (On iPhone a saved camera id can change between visits, so the first try may fail - that's fine.)
+    const attempts = saved ? [saved, null] : [null];
+    let lastErr = null, started = false;
+    for (const src of attempts) {
+      try { await startWith(src); started = true; break; } catch (e) { lastErr = e; if (src) localStorageSet("mt-cam", ""); }
+    }
+    if (!started) {
+      try {
+        await resetScanner();
+        await scanner.start({ facingMode: "user" }, scanConfig, onScan, function () {});
+        started = true; help(""); afterStart();
+      } catch (e) { lastErr = e; }
+    }
+    clearTimeout(slow);
+    if (!started) { await resetScanner(); help(explain(lastErr), "danger"); controls.style.removeProperty("display"); return; }
+    if (busy && !overlay.hidden) { try { scanner.pause(true); } catch (e) {} }  // a result is still on screen
+    fillCameraList();
+  }
+
+  async function stopCamera() {
+    if (starting) { try { await starting; } catch (e) {} }
+    if (isRunning()) { try { await scanner.stop(); } catch (e) {} }
+    releaseTracks();
+  }
+
+  async function fillCameraList() {
+    try {
+      // IMPORTANT: enumerateDevices() only reads the list. Html5Qrcode.getCameras() opens the camera
+      // again to get labels, and iPhone Safari allows ONE camera stream - that ended the running
+      // scanner and caused a restart loop. Labels are available here because permission is granted.
+      const cams = (await navigator.mediaDevices.enumerateDevices())
+        .filter(d => d.kind === "videoinput").map(d => ({ id: d.deviceId, label: d.label }));
+      if (!cams || cams.length < 2) { camSelect.style.display = "none"; }
+      else {
+        const current = (scanner.getRunningTrackSettings && scanner.getRunningTrackSettings().deviceId) || "";
+        camSelect.innerHTML = cams.map(c => `<option value="${c.id}">${esc(c.label || "Camera")}</option>`).join("");
+        if (current) camSelect.value = current;
+        camSelect.style.display = "";
+      }
+    } catch (e) { camSelect.style.display = "none"; }
+    controls.style.removeProperty("display");
+  }
+
+  function afterStart() {
+    const v = document.querySelector("#reader video");
+    const track = v && v.srcObject && v.srcObject.getVideoTracks()[0];
+    if (track) track.addEventListener("ended", function () {
+      // The phone cut the camera off (call, Control Center, another app). Only react if this is
+      // still the CURRENT camera, after a short wait, and at most twice in 30 s - never loop.
+      setTimeout(function () {
+        const cur = document.querySelector("#reader video");
+        const curTrack = cur && cur.srcObject && cur.srcObject.getVideoTracks()[0];
+        if (curTrack !== track || starting || document.visibilityState !== "visible") return;
+        const now = Date.now();
+        autoRestarts = autoRestarts.filter(ts => now - ts < 30000);
+        if (autoRestarts.length < 2) { autoRestarts.push(now); start(); }
+        else { help("<b>The camera stopped.</b> Tap <b>Restart</b> (and close other apps using the camera).", "warning");
+               controls.style.removeProperty("display"); }
+      }, 1200);
+    }, { once: true });
+    let caps = {};
+    try { caps = (scanner.getRunningTrackCapabilities && scanner.getRunningTrackCapabilities()) || {}; } catch (e) {}
+    // Continuous autofocus where the phone supports it (sharp QR at a normal hand distance)
+    if (caps.focusMode && caps.focusMode.indexOf && caps.focusMode.indexOf("continuous") >= 0) {
+      scanner.applyVideoConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+    }
+    // Flash/torch (Android Chrome) for dark venues
+    torchBtn.style.display = caps.torch ? "inline-block" : "none";
+    torchOn = false; torchBtn.classList.remove("btn-primary");
+    // Zoom buttons: lets the ticket be held a bit further away, where the lens focuses well
+    zoomGroup.innerHTML = "";
+    if (caps.zoom && caps.zoom.max > 1) {
+      const levels = [1, 1.5, 2].filter(z => z >= (caps.zoom.min || 1) && z <= caps.zoom.max);
+      levels.forEach(function (z) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "btn btn-outline-dark" + (z === 1 ? " active" : ""); b.textContent = z + "×";
+        b.addEventListener("click", function () {
+          scanner.applyVideoConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+          zoomGroup.querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+        });
+        zoomGroup.appendChild(b);
+      });
+      zoomGroup.style.display = levels.length > 1 ? "" : "none";
+    } else { zoomGroup.style.display = "none"; }
+    // Keep the screen awake while scanning at the gate, and bring the camera into view
+    if ("wakeLock" in navigator && !wakeLock) navigator.wakeLock.request("screen").then(l => wakeLock = l).catch(() => {});
+    document.querySelector(".scan-cam").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
+  function localStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  camSelect.addEventListener("change", async function () {
+    localStorageSet("mt-cam", camSelect.value);
+    if (starting) { try { await starting; } catch (e) {} }
+    start();
+  });
+  $("restart-btn").addEventListener("click", function () { clearTimeout(autoNext); overlay.hidden = true; busy = false; autoRestarts = []; start(); });
+  torchBtn.addEventListener("click", function () {
+    torchOn = !torchOn;
+    if (isRunning()) scanner.applyVideoConstraints({ advanced: [{ torch: torchOn }] }).catch(() => {});
+    torchBtn.classList.toggle("btn-primary", torchOn);
+  });
+  let resumeOnReturn = false;
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") {
+      // Phones cut the camera off in the background anyway; release it cleanly so the return works
+      resumeOnReturn = isRunning() || !!starting;
+      if (resumeOnReturn) stopCamera();
+    } else {
+      wakeLock = null;
+      if (resumeOnReturn) { resumeOnReturn = false; start(); }
+    }
+  });
+  window.addEventListener("pageshow", function (e) { if (e.persisted && !isRunning()) start(); });  // back/forward cache
+
+  // ---------- 4. Fallbacks that work without live camera access ----------
+  // Phone photos are huge (12+ megapixels) and often rotated; the QR library fails on them as-is.
+  // So: read the photo upright, try the phone's built-in QR reader, then try the decoder on
+  // several downscaled sizes and zoomed centre crops, stopping at the first hit.
+  let fileReader = null;
+  async function loadUpright(file) {
+    try { return await createImageBitmap(file, { imageOrientation: "from-image" }); }
+    catch (e) {
+      return await new Promise(function (resolve, reject) {
+        const img = new Image(), url = URL.createObjectURL(file);
+        img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Could not open the photo")); };
+        img.src = url;
+      });
+    }
+  }
+  function renderVariant(src, maxSide, crop) {
+    const sw = src.width, sh = src.height;
+    const cw = Math.round(sw * crop), ch = Math.round(sh * crop);
+    const sx = Math.round((sw - cw) / 2), sy = Math.round((sh - ch) / 2);
+    const scale = Math.min(1, maxSide / Math.max(cw, ch));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(cw * scale)); canvas.height = Math.max(1, Math.round(ch * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+  const toFile = (canvas) => new Promise(function (resolve) {
+    canvas.toBlob(function (b) { resolve(new File([b], "qr.jpg", { type: "image/jpeg" })); }, "image/jpeg", 0.92);
+  });
+  async function decodePhoto(file) {
+    const img = await loadUpright(file);
+    if ("BarcodeDetector" in window) {  // built-in reader (Android Chrome): fast and handles big photos
+      try {
+        const det = new BarcodeDetector({ formats: ["qr_code"] });
+        for (const crop of [1, 0.6]) {
+          const codes = await det.detect(crop === 1 ? img : renderVariant(img, 1600, crop));
+          if (codes && codes.length) return codes[0].rawValue;
+        }
+      } catch (e) { /* fall back to the decoder below */ }
+    }
+    if (!fileReader) {
+      const opts = { verbose: false };
+      if (window.Html5QrcodeSupportedFormats) opts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+      fileReader = new Html5Qrcode("file-reader", opts);
+    }
+    const variants = [[1400, 1], [1000, 1], [2000, 1], [700, 1], [1200, 0.6], [1000, 0.4]];  // [max size, centre crop]
+    for (const [maxSide, crop] of variants) {
+      try { return await fileReader.scanFile(await toFile(renderVariant(img, maxSide, crop)), false); }
+      catch (e) { /* try the next size/crop */ }
+    }
+    throw new Error("No QR code found");
+  }
+
+  $("photo-input").addEventListener("change", async function (e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (scannerState() === READER_STATE.SCANNING) { try { scanner.pause(true); } catch (x) {} }
+    busy = true;
+    showOverlay("checking", "Reading photo…");
+    try {
+      const text = await decodePhoto(file);
+      busy = false;
+      verify(text);
+    } catch (err) {
+      busy = true;
+      showOverlay("invalid", "No QR code found in the photo",
+                  { note: "Fill most of the photo with the QR code, keep it sharp and well lit, then try again." });
+    }
+  });
+  $("manual-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const v = $("manual-code").value.trim();
+    if (v) { busy = false; verify(v); $("manual-code").value = ""; $("manual-code").blur(); }
+  });
+
+  if (!inApp) start();
+})();
+</script>
+{% endblock %}

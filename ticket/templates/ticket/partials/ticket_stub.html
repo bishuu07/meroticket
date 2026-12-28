@@ -1,0 +1,24 @@
+{# Ticket photo stub: outline (design viewBox 0 0 258 240) with the event photo clipped inside it. #}
+{# Used by partials/ticket_card.html and event_detail.html; place inside an element with class "tc-art". #}
+<svg class="tc-shape" viewBox="0 0 258 240" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    {# Same artwork clip as the design (x 14-252, y 13-229), in 0-1 units so it scales with the photo box #}
+    <clipPath id="tc-artwork-clip-{{ event.pk }}" clipPathUnits="objectBoundingBox">
+      <path d="M.084 0H.9118Q.9286 .0648 1 .0787V.875Q.9244 .8889 .916 1H.084Q.0756 .8981 0 .8796V.6991H.0462V.2731H0V.0787Q.063 .0648 .084 0Z"/>
+    </clipPath>
+  </defs>
+  {% if in_card %}{# in an event card the right edge is straight; the round notches are cut by CSS (.ticket-card mask) #}
+  <path fill="#fff" d="M24 0H262V240H24Q20 221 0 217V158H13V84H0V24Q20 20 24 0Z"/>
+  {% elif in_detail %}{# event page: straight edge beside the paper (desktop, notches cut by .detail-wrap mask); own notches when stacked on phones #}
+  <path class="tc-edge-straight" fill="#fff" d="M24 0H262V240H24Q20 221 0 217V158H13V84H0V24Q20 20 24 0Z"/>
+  <path class="tc-edge-notched" fill="#fff" d="M24 0H243Q247 20 258 24V216Q246 220 242 240H24Q20 221 0 217V158H13V84H0V24Q20 20 24 0Z"/>
+  {% else %}
+  <path fill="#fff" d="M24 0H243Q247 20 258 24V216Q246 220 242 240H24Q20 221 0 217V158H13V84H0V24Q20 20 24 0Z"/>
+  {% endif %}
+  {# Joins the stub to the ticket body (spills past x=258 so no hairline seam shows between the two SVGs) #}
+  <rect class="tc-join" fill="#fff" x="250" y="23" width="14" height="194"/>
+  <path fill="none" stroke="#161616" stroke-width="2" vector-effect="non-scaling-stroke" d="M29 6H238Q242 23 254 27V211Q240 215 239 236H25Q22 219 4 216V163H18V79H4V28Q25 23 29 6Z"/>
+</svg>
+<div class="tc-photo" style="clip-path:url(#tc-artwork-clip-{{ event.pk }})">
+  {% if event.image %}<img src="{{ event.image.url }}" alt="" loading="lazy">{% endif %}
+</div>

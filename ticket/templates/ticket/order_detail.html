@@ -1,0 +1,118 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Booking {{ order.purchase_order_id }}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:900px">
+  {% if order.status == 'paid' %}
+    {% include "ticket/partials/steps.html" with step=4 %}
+    <div class="text-center mb-4">
+      <div class="display-5">🎉</div>
+      <h1 class="fw-800 h2 mb-1">Booking confirmed!</h1>
+      <p class="text-muted mb-0">Your e-tickets were sent to <strong>{{ order.email }}</strong>. Show the QR code at the entrance.</p>
+    </div>
+  {% else %}
+    {% if order.needs_attention %}
+    <div class="alert alert-warning">
+      <strong>We received your payment and our team is reviewing it.</strong>
+      There was a problem issuing tickets automatically for order {{ order.purchase_order_id }}.
+      You don't need to pay again — we will contact you at {{ order.phone }} / {{ order.email }} and either issue your tickets or refund you in full.
+    </div>
+    {% else %}
+    <div class="alert {% if order.status == 'refunded' %}alert-secondary{% else %}alert-danger{% endif %}">
+      <strong>{{ order.get_status_display }}.</strong> {{ order.note }}
+    </div>
+    {% endif %}
+  {% endif %}
+
+  <div class="mt-card mt-card-body mb-4">
+    <div class="d-flex flex-wrap justify-content-between gap-3">
+      <div>
+        <small class="text-muted">Order</small><div class="fw-semibold">{{ order.purchase_order_id }}</div>
+      </div>
+      <div><small class="text-muted">Date</small><div class="fw-semibold">{{ order.created_at|date:"d M Y, h:i A" }}</div></div>
+      <div><small class="text-muted">Payment</small><div class="fw-semibold text-capitalize">{{ order.payment_method|default:"-" }}</div></div>
+      <div><small class="text-muted">Total paid</small><div class="fw-semibold">{{ order.amount_due|rs }}</div></div>
+    </div>
+    {% if ticket_data %}
+    <div class="d-flex gap-2 mt-3 flex-wrap">
+      <a href="{% url 'order_pdf' order.public_id %}" class="btn btn-primary btn-sm"><i class="bi bi-download me-1"></i> Download all tickets (PDF)</a>
+      <form method="post" action="{% url 'resend_tickets' order.public_id %}">{% csrf_token %}<button class="btn btn-outline-dark btn-sm"><i class="bi bi-envelope me-1"></i> Email my tickets again</button></form>
+      {% if user.is_authenticated %}<a href="{% url 'bookings' %}" class="btn btn-outline-dark btn-sm">My bookings</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% for item in ticket_data %}
+    {% if item.transferred %}
+      <div class="mt-card mt-card-body mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-arrow-left-right me-1"></i> <strong>{{ item.ticket.display_number }}</strong> · {{ item.ticket.ticket_type.name }}
+          &ndash; transferred to {{ item.ticket.purchaser_email }} on {{ item.ticket.transferred_at|date:"d M Y" }}.</span>
+        <span class="small text-muted">This copy no longer works at the gate.</span>
+      </div>
+    {% else %}
+      {% include "ticket/partials/e_ticket.html" with ticket=item.ticket qr=item.qr_base64 %}
+      {% if item.can_transfer %}
+      <form method="post" action="{% url 'ticket_transfer' item.ticket.id %}" class="d-flex gap-2 align-items-center mb-4 flex-wrap"
+            data-confirm="Send ticket {{ item.ticket.display_number }}? Your copy will stop working and the new holder gets a new QR code.">
+        {% csrf_token %}
+        <span class="small text-muted"><i class="bi bi-send me-1"></i> Transfer this ticket to</span>
+        <input type="email" name="email" required class="form-control form-control-sm" style="max-width:260px" placeholder="their MeroTicket account email" aria-label="Recipient email">
+        <button class="btn btn-sm btn-outline-dark">Send ticket</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+
+  {% if is_owner and refund_opts %}
+  <div class="mt-card mt-card-body mt-4">
+    <h6 class="fw-semibold mb-1">Need a refund?</h6>
+    <p class="small text-muted">Refunds are handled per event and sent back to you directly (bank or wallet transfer, or cash) &ndash;
+      not through Khalti or Fonepay. See our <a href="{% url 'page' 'refund-policy' %}" class="text-accent">refund policy</a>.</p>
+    {% for o in refund_opts %}
+    <div class="border rounded p-3 mb-3">
+      <div class="d-flex justify-content-between flex-wrap gap-2">
+        <strong>{{ o.event.name }}</strong>
+        <span class="small text-muted">{{ o.tickets }} ticket{{ o.tickets|pluralize }} · paid {{ o.amount|rs }}</span>
+      </div>
+      <div class="small text-muted mb-2">Refund rule when you booked: {{ o.rule }}</div>
+      {% with r=o.request %}
+      {% if r %}
+        <div class="small mb-2">
+          Request from {{ r.requested_at|date:"d M Y" }}:
+          <span class="tag {% if r.status == 'paid' %}tag-success{% elif r.status == 'rejected' %}tag-danger{% endif %}">{{ r.get_status_display }}</span>
+          {% if r.status == 'approved' %} &ndash; {{ r.approved_amount|rs }} will be sent to your {{ r.get_payout_method_display|lower }} within 7 working days.{% endif %}
+          {% if r.status == 'paid' %} &ndash; {{ r.paid_amount|rs }} sent on {{ r.paid_at|date:"d M Y" }} by {{ r.get_paid_method_display|lower }}{% if r.paid_reference %} (ref. {{ r.paid_reference }}){% endif %}.{% endif %}
+          {% if r.admin_note %}<br><span class="text-muted">Note: {{ r.admin_note }}</span>{% endif %}
+        </div>
+      {% endif %}
+      {% endwith %}
+      {% if o.allowed %}
+        <p class="small text-success mb-2">{{ o.message }}</p>
+        <form method="post" action="{% url 'refund_request' order.public_id %}" data-confirm="Request a refund of {{ o.amount|rs }} for {{ o.event.name }}? These tickets will be cancelled if it is approved.">
+          {% csrf_token %}<input type="hidden" name="event" value="{{ o.event.pk }}">
+          <textarea name="reason" class="form-control form-control-sm mb-2" rows="2" placeholder="Why would you like a refund? (min. 10 characters)" required minlength="10"></textarea>
+          <div class="row g-2">
+            <div class="col-12 col-md-4"><label class="form-label small mb-0">Send my refund to</label>
+              <select name="payout_method" class="form-select form-select-sm" required>
+                {% for v, label in payout_choices %}<option value="{{ v }}">{{ label }}</option>{% endfor %}
+              </select></div>
+            <div class="col-12 col-md-4"><label class="form-label small mb-0">Account holder name</label>
+              <input name="account_name" class="form-control form-control-sm" required maxlength="120" value="{{ order.name }}"></div>
+            <div class="col-12 col-md-4"><label class="form-label small mb-0">Account / wallet number</label>
+              <input name="account_number" class="form-control form-control-sm" maxlength="60" placeholder="e.g. 98XXXXXXXX"></div>
+            <div class="col-12 col-md-8"><label class="form-label small mb-0">Bank name &amp; branch <span class="text-muted">(bank transfer only)</span></label>
+              <input name="bank_name" class="form-control form-control-sm" maxlength="120"></div>
+            <div class="col-12 col-md-4 d-grid align-items-end"><button class="btn btn-outline-dark btn-sm mt-md-4">Request refund</button></div>
+          </div>
+        </form>
+      {% elif o.message and not o.request %}
+        <p class="small text-muted mb-0">{{ o.message }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="text-center mt-4"><a href="{% url 'home' %}" class="btn btn-link text-dark"><i class="bi bi-arrow-left"></i> Back to home</a></div>
+</section>
+{% endblock %}

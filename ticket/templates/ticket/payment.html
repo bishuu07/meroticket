@@ -1,0 +1,80 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Payment{% endblock %}
+{% block navbar %}{% include "ticket/partials/navbar.html" with bordered=1 %}{% endblock %}
+
+{% block content %}
+<section class="container section-sm">
+  <a href="{% if banner_event %}{{ banner_event.get_absolute_url }}{% else %}{% url 'home' %}{% endif %}" class="back-link mt-3"><i class="bi bi-arrow-left"></i> Back To Tickets</a>
+  <h1 class="page-title mt-4">Payment</h1>
+  {% include "ticket/partials/stepper.html" with step=3 %}
+
+  {% if processing %}
+  <div class="alert alert-warning d-flex gap-3 align-items-center" id="processing-box">
+    <span class="spinner-border spinner-border-sm flex-shrink-0"></span>
+    <div><strong>Your payment is being confirmed by the bank.</strong> This page will update automatically —
+      please <u>do not pay again</u>. If money was deducted, your tickets will be issued as soon as the bank confirms.</div>
+  </div>
+  {% endif %}
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <form method="post" class="pt-lg-4" id="pay-form">
+        {% csrf_token %}
+        <div class="panel-title"><i class="bi bi-credit-card-2-front fs-4"></i> SELECT PAYMENT METHOD</div>
+        <p class="panel-sub mb-4">Please choose how you'd like to pay for order <strong>{{ order.purchase_order_id }}</strong>.</p>
+        <label class="pay-option mb-3">
+          <input class="form-check-input" type="radio" name="method" value="khalti" checked>
+          <span class="pay-brand khalti">khalti</span>
+          <span><span class="d-block small fw-semibold">Khalti</span><span class="d">Pay securely using your Khalti wallet, mobile banking or debit/credit card.</span></span>
+        </label>
+        <label class="pay-option mb-3">
+          <input class="form-check-input" type="radio" name="method" value="fonepay">
+          <span class="pay-brand fonepay"><span>fone</span>pay</span>
+          <span><span class="d-block small fw-semibold">fonePay</span><span class="d">Quick and easy payment using FonePay wallet or linked bank accounts.</span></span>
+        </label>
+        <hr style="border-color:var(--mt-line);opacity:1">
+        <div class="d-flex gap-3 align-items-start small mb-4">
+          <i class="bi bi-shield-check text-accent fs-4"></i>
+          <div>Your payment information is secure.<br><span class="text-muted">We use industry-standard encryption to keep your data safe.</span></div>
+        </div>
+        <button class="btn btn-primary w-100" id="pay-btn"><i class="bi bi-lock me-2"></i>CONTINUE TO PAYMENT <i class="bi bi-arrow-right ms-1"></i></button>
+      </form>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="panel">
+        {% include "ticket/partials/order_side.html" with subtotal=order.subtotal|default:order.amount_due discount=order.discount total=order.amount_due coupon=order.coupon %}
+        <div class="secure-box">
+          <i class="bi bi-lock"></i>
+          <div><div class="small fw-semibold">100% Secure Payment.</div><div class="text-muted" style="font-size:.75rem">Your information is safe with us.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+{% if processing %}
+<script>
+  (function () {
+    let n = 0;
+    const t = setInterval(async function () {
+      if (++n > 60) { clearInterval(t); return; }
+      try {
+        const r = await fetch("{% url 'order_status' order.public_id %}", { method: "POST", headers: { "X-CSRFToken": "{{ csrf_token }}" } });
+        const d = await r.json();
+        if (d.redirect) { clearInterval(t); window.location.href = d.redirect; }
+        else if (d.status === "unpaid") { clearInterval(t); document.getElementById("processing-box").remove(); }
+      } catch (e) {}
+    }, 10000);
+  })();
+</script>
+{% endif %}
+<script>
+  document.getElementById("pay-form").addEventListener("submit", function () {
+    const b = document.getElementById("pay-btn");
+    setTimeout(function () { b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Redirecting…'; }, 0);
+  });
+</script>
+{% endblock %}

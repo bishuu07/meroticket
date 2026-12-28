@@ -1,0 +1,19 @@
+{% extends "ticket/account/_base.html" %}
+{% block title %}Settings{% endblock %}
+{% block account_content %}
+<h1 class="section-title mb-3">Settings</h1>
+<div class="mt-card mt-card-body" style="max-width:560px">
+  <h6 class="fw-semibold mb-3">Change password</h6>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "auth/_field.html" with field=form.old_password %}
+    {% include "auth/_field.html" with field=form.new_password1 %}
+    {% include "auth/_field.html" with field=form.new_password2 %}
+    <button class="btn btn-dark">Update password</button>
+  </form>
+</div>
+<div class="mt-card mt-card-body mt-3" style="max-width:560px">
+  <h6 class="fw-semibold mb-1">Notification preferences</h6>
+  <p class="small text-muted mb-0">Manage email notifications from your <a href="{% url 'profile' %}" class="text-accent">profile</a>.</p>
+</div>
+{% endblock %}

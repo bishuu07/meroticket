@@ -1,0 +1,48 @@
+{% extends "ticket/organizer/_base.html" %}
+{% block title %}Gate staff{% endblock %}
+{% block org_content %}
+<h1 class="section-title mb-1">Gate staff</h1>
+<p class="small text-muted mb-3">Create a separate login for each person scanning tickets at your gate, instead of sharing your own account.
+  They can <strong>only</strong> scan tickets for your events and see their own scans &ndash; no access to your dashboard, sales or settings.</p>
+
+<div class="mt-card mb-4">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0">
+      <thead><tr><th>Name</th><th>Username</th><th>Events</th><th>Today</th><th>Admitted (all time)</th><th>Status</th><th class="text-end"></th></tr></thead>
+      <tbody>
+      {% for g in staff %}
+        <tr>
+          <td class="fw-semibold">{{ g.display_name }}</td>
+          <td class="small">{{ g.user.username }}</td>
+          <td class="small">{% for e in g.events.all %}{{ e.name }}{% if not forloop.last %}, {% endif %}{% empty %}All my events{% endfor %}</td>
+          <td><span class="text-success fw-semibold">{{ g.today_admitted }}</span> <small class="text-muted">admitted · {{ g.today_total }} scans</small></td>
+          <td>{{ g.all_admitted }}</td>
+          <td>{% if g.active %}<span class="tag tag-success">Active</span>{% else %}<span class="tag tag-muted">Deactivated</span>{% endif %}</td>
+          <td class="text-end"><a href="{% url 'organizer_gate_staff_detail' g.pk %}" class="btn btn-sm btn-outline-dark">Manage & log</a></td>
+        </tr>
+      {% empty %}<tr><td colspan="7" class="text-center text-muted py-4">No gate staff yet. Create the first login below.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="mt-card mt-card-body">
+  <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-1 text-accent"></i> Create a scanner login</h6>
+  <form method="post" novalidate autocomplete="off">
+    {% csrf_token %}
+    <div class="row g-3">
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.full_name wrap="" placeholder="e.g. Gate 1 – Ram" %}</div>
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.username wrap="" placeholder="e.g. rockfest-gate1" show_help=1 %}</div>
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.password1 wrap="" %}</div>
+      <div class="col-md-6">{% include "auth/_field.html" with field=form.password2 wrap="" %}</div>
+      <div class="col-12">
+        <label class="form-label">{{ form.events.label }}</label>
+        <div class="gate-events">{% for cb in form.events %}<label class="form-check">{{ cb.tag }} <span class="form-check-label">{{ cb.choice_label }}</span></label>{% empty %}<small class="text-muted">You have no events yet.</small>{% endfor %}</div>
+        <div class="form-text">{{ form.events.help_text }}</div>
+        {{ form.events.errors }}
+      </div>
+    </div>
+    <button class="btn btn-primary mt-3"><i class="bi bi-person-plus me-1"></i> Create login</button>
+  </form>
+</div>
+{% endblock %}

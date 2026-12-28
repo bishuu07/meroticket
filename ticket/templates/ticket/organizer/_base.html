@@ -1,0 +1,26 @@
+{% extends "ticket/base.html" %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container-fluid px-lg-4 section-sm">
+  <div class="dash-shell">
+    <aside>
+      <div class="mt-card mt-card-body mb-3 d-none d-lg-block">
+        <div class="eyebrow">Organizer</div>
+        <div class="fw-semibold">{{ request.organizer.company_name|default:user.organizer.company_name }}</div>
+      </div>
+      <nav class="side-nav">
+        <a href="{% url 'organizer_dashboard' %}" class="{% if nav == 'dashboard' %}active{% endif %}"><i class="bi bi-speedometer2"></i> Dashboard</a>
+        <a href="{% url 'organizer_events' %}" class="{% if nav == 'events' %}active{% endif %}"><i class="bi bi-calendar-event"></i> My events</a>
+        <a href="{% url 'organizer_event_create' %}"><i class="bi bi-plus-circle"></i> Create event</a>
+        <a href="{% url 'organizer_reports' %}" class="{% if nav == 'reports' %}active{% endif %}"><i class="bi bi-file-earmark-bar-graph"></i> Sales reports</a>
+        <a href="{% url 'organizer_offline' %}" class="{% if nav == 'offline' %}active{% endif %}"><i class="bi bi-qr-code"></i> Offline tickets</a>
+        <a href="{% url 'organizer_coupons' %}" class="{% if nav == 'coupons' %}active{% endif %}"><i class="bi bi-ticket-perforated"></i> Coupons</a>
+        <a href="{% url 'organizer_gate_staff' %}" class="{% if nav == 'gate' %}active{% endif %}"><i class="bi bi-person-badge"></i> Gate staff</a>
+        <a href="{% url 'scanner_page' %}"><i class="bi bi-qr-code-scan"></i> Scan tickets</a>
+        <a href="{% url 'home' %}"><i class="bi bi-house"></i> View site</a>
+      </nav>
+    </aside>
+    <div>{% block org_content %}{% endblock %}</div>
+  </div>
+</section>
+{% endblock %}

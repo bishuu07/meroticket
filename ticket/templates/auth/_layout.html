@@ -1,0 +1,10 @@
+{% extends "ticket/base.html" %}
+{% block header_class %}has-photo{% endblock %}
+{% block auth_modals %}{% endblock %}
+{% block content %}
+<section class="auth-page">
+  <div class="container" style="max-width:760px">
+    <div class="glass"><div class="glass-body">{% block form %}{% endblock %}</div></div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% load mt_tags %}
+{# Settlement numbers. Context: event, s (event_settlement dict), show_income (super admin only) #}
+{% if event.is_completed %}
+<div class="alert alert-dark d-flex flex-wrap gap-2 justify-content-between align-items-center">
+  <span><i class="bi bi-lock-fill me-1"></i> <strong>Completed</strong> on {{ event.completed_at|date:"d M Y, h:i A" }}{% if show_income and event.completed_by %} by {{ event.completed_by.username }}{% endif %}.
+    These final numbers are locked.</span>
+  {% if event.payout_reference %}<span>Payout reference: <strong>{{ event.payout_reference }}</strong></span>{% endif %}
+</div>
+{% if event.settlement_note %}<p class="small"><strong>Note:</strong> {{ event.settlement_note|linebreaksbr }}</p>{% endif %}
+{% else %}
+<div class="alert alert-warning small"><i class="bi bi-hourglass-split me-1"></i>
+  {% if event.can_complete %}Not completed yet &ndash; these are live numbers and can still change (e.g. late refunds).
+  {% else %}The event has not ended yet &ndash; these are live numbers.{% endif %}</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Online tickets sold</div><div class="value">{{ s.online.tickets }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Gross online sales</div><div class="value">{{ s.online.gross|rs }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Organizer payout (online)</div><div class="value text-success">{{ s.online.payout|rs }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Attendance</div><div class="value">{{ s.attendance.rate }}%</div><div class="small text-muted">{{ s.attendance.admitted }} of {{ s.attendance.valid }} admitted</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-12 col-lg-6">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-cash-stack me-1 text-accent"></i> Online money</h6>
+      <table class="table table-sm mb-0">
+        <tr><td>Gross ticket sales ({{ s.online.tickets }} tickets)</td><td class="text-end">{{ s.online.gross|rs }}</td></tr>
+        <tr><td>&minus; Coupon discounts funded by the organizer</td><td class="text-end">{{ s.online.organizer_discount|rs }}</td></tr>
+        <tr><td>&minus; MeroTicket commission <small class="text-muted">(rate now {{ s.event.commission_rate|floatformat:-2 }}%; each ticket keeps the rate it was sold at)</small></td><td class="text-end">{{ s.online.commission|rs }}</td></tr>
+        <tr class="fw-bold"><td>= Organizer payout</td><td class="text-end text-success">{{ s.online.payout|rs }}</td></tr>
+        {% if show_income %}
+        <tr><td class="pt-3 text-muted">MeroTicket income (commission &minus; platform-paid discounts {{ s.online.platform_discount|rs }})</td><td class="text-end pt-3 fw-semibold">{{ s.online.income|rs }}</td></tr>
+        {% endif %}
+        <tr><td class="text-muted">Refunded tickets (not included above): {{ s.refunded.tickets }}</td><td class="text-end text-muted">{{ s.refunded.amount|rs }}</td></tr>
+        {% if s.refunds %}
+        <tr><td class="text-muted">Refunds paid back to customers (bank / wallet / cash, outside the gateway): {{ s.refunds.paid.n }}</td><td class="text-end text-muted">{{ s.refunds.paid.amount|rs }}</td></tr>
+        {% if s.refunds.owed.n or s.refunds.pending.n %}
+        <tr class="table-warning"><td>Open refunds: {{ s.refunds.pending.n }} pending ({{ s.refunds.pending.amount|rs }}), {{ s.refunds.owed.n }} approved but not paid</td><td class="text-end fw-semibold">{{ s.refunds.owed.amount|rs }}</td></tr>
+        {% endif %}
+        {% endif %}
+      </table>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-door-open me-1 text-accent"></i> Attendance &amp; offline tickets</h6>
+      <table class="table table-sm mb-0">
+        <tr><td>Online tickets checked in</td><td class="text-end">{{ s.online.checked_in }} <small class="text-muted">/ {{ s.online.tickets }}</small></td></tr>
+        <tr><td>Online no-shows</td><td class="text-end">{{ s.online.no_show }}</td></tr>
+        <tr><td>Offline QR codes active <small class="text-muted">({{ s.offline.batches }} batch{{ s.offline.batches|pluralize:"es" }}{% if s.offline.voided %}, {{ s.offline.voided }} voided{% endif %})</small></td><td class="text-end">{{ s.offline.active }}</td></tr>
+        <tr><td>Offline scanned at the gate</td><td class="text-end">{{ s.offline.scanned }} <small class="text-muted">({{ s.offline.scanned_value|rs }})</small></td></tr>
+        <tr><td>Offline unused &ndash; {% if event.is_past %}expired{% else %}not scanned yet{% endif %}</td><td class="text-end">{{ s.offline.expired }} <small class="text-muted">({{ s.offline.expired_value|rs }})</small></td></tr>
+        <tr class="fw-bold"><td>Offline value <small class="fw-normal text-muted">(not paid online &ndash; not in the payout)</small></td><td class="text-end">{{ s.offline.value|rs }}</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<h6 class="fw-bold mb-2">By ticket type</h6>
+<div class="mt-card mb-3">
+  <div class="table-responsive">
+    <table class="table table-clean table-sm mb-0 align-middle">
+      <thead>
+        <tr><th rowspan="2">Ticket type</th><th colspan="5" class="text-center border-bottom">Online</th><th colspan="4" class="text-center border-bottom">Offline QR</th></tr>
+        <tr><th class="text-end">Sold</th><th class="text-end">Gross</th><th class="text-end">Commission</th><th class="text-end">Payout</th><th class="text-end">Checked in</th>
+            <th class="text-end">Active</th><th class="text-end">Scanned</th><th class="text-end">{% if event.is_past %}Expired{% else %}Unused{% endif %}</th><th class="text-end">Value</th></tr>
+      </thead>
+      <tbody>
+      {% for t in s.types %}
+        <tr>
+          <td>{{ t.name }}<br><small class="text-muted">{{ t.price|rs }}</small></td>
+          <td class="text-end">{{ t.online.tickets }}</td><td class="text-end">{{ t.online.gross|rs }}</td>
+          <td class="text-end">{{ t.online.commission|rs }}</td><td class="text-end fw-semibold">{{ t.online.payout|rs }}</td>
+          <td class="text-end">{{ t.online.checked_in }}</td>
+          <td class="text-end">{{ t.offline.active }}</td><td class="text-end">{{ t.offline.scanned }}</td>
+          <td class="text-end">{{ t.offline.expired }}</td><td class="text-end">{{ t.offline.value|rs }}</td>
+        </tr>
+      {% empty %}<tr><td colspan="10" class="text-center text-muted py-3">No ticket types.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<p class="small text-muted">Numbers {% if event.is_completed %}frozen{% else %}calculated{% endif %} on {{ s.computed_label }}.</p>

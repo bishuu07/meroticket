@@ -1,0 +1,101 @@
+{% extends "ticket/base.html" %}
+{% load static %}
+{% block title %}Book event tickets online{% endblock %}
+{% block header_class %}{% if not ads %}tint-purple{% endif %}{% endblock %}
+
+{% block hero %}
+{% if not ads %}
+<section class="home-hero">
+  <div class="container position-relative">
+    <div class="hero-empty">
+      <h1>Find your next unforgettable night out.</h1>
+      <p class="opacity-75">Concerts, festivals, sports, comedy &amp; more — book in seconds.</p>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+{% if ads %}
+{# Banner sits below the menu (not behind it), so changing images never affects the navbar. #}
+{# Images are added by admin (Admin -> Hero banners -> Background image) and rotate automatically. #}
+<section class="hero-banner-wrap">
+  <div class="container">
+    <div class="hero-banner" id="heroBgs" aria-label="Featured events">
+      {% for ad in ads %}
+      <div class="hero-bg {% if forloop.first %}active{% endif %}" style="--hero-bg: url('{{ ad.background_image.url }}')" role="img" aria-hidden="{% if forloop.first %}false{% else %}true{% endif %}"></div>
+      {% endfor %}
+      {% if ads|length > 1 %}
+      <div class="hero-dots" id="heroDots">
+        {% for ad in ads %}<button type="button" class="{% if forloop.first %}active{% endif %}" aria-label="Show banner {{ forloop.counter }}"></button>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="feature-strip">
+  <div class="container">
+    <div class="row g-3">
+      <div class="col-4 f"><span class="ic"><i class="bi bi-check-lg"></i></span><div class="t">Choose Events And Tickets</div><div class="s">with only few clicks</div></div>
+      <div class="col-4 f"><span class="ic"><i class="bi bi-cart3"></i></span><div class="t">Buy Directly From Organizers</div><div class="s">pay online</div></div>
+      <div class="col-4 f"><span class="ic"><i class="bi bi-ticket-perforated"></i></span><div class="t">Receive Tickets</div><div class="s">via email or sms</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="container section-sm" id="events" style="max-width:1100px">
+  <form class="search-row mb-5 mt-3" action="{% url 'event_list' %}" method="get" role="search">
+    <select name="city" class="pill-select form-select" aria-label="Location" onchange="this.form.submit()">
+      <option value="">Location</option>
+      {% for c in cities %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+    </select>
+    <div class="pill-search"><i class="bi bi-search"></i><input type="search" name="q" placeholder="Search Events ...." aria-label="Search events"></div>
+    <a href="{% url 'event_list' %}" class="filter-btn" title="Filters"><i class="bi bi-sliders"></i></a>
+  </form>
+
+  <div class="tc-list">
+  {% for event in listed_events %}
+    {% include "ticket/partials/ticket_card.html" %}
+  {% empty %}
+    <div class="mt-card empty-state"><i class="bi bi-calendar2-event"></i><h5 class="mt-3">No upcoming events right now</h5><p>New events are added regularly — check back soon.</p></div>
+  {% endfor %}
+  </div>
+  {% if listed_events %}<div class="text-center"><a href="{% url 'event_list' %}" class="btn btn-outline-dark">View all events</a></div>{% endif %}
+</section>
+
+{% if upcoming_events %}
+<section class="container section-sm" style="max-width:1140px">
+  <h2 class="big-heading">Upcoming Events</h2>
+  {% if upcoming_events|length > 1 %}<p class="up-swipe-hint"><i class="bi bi-hand-index-thumb"></i> Swipe to see more</p>{% endif %}
+  {% include "ticket/partials/poster_grid.html" with events=upcoming_events %}
+</section>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  // Rotate the banner images every 5 seconds (CSS cross-fades). Dots jump to a slide.
+  (function () {
+    const bgs = document.querySelectorAll("#heroBgs .hero-bg");
+    const dots = document.querySelectorAll("#heroDots button");
+    if (bgs.length < 2) return;
+    let i = 0, timer = null;
+    function show(n) {
+      bgs[i].classList.remove("active"); bgs[i].setAttribute("aria-hidden", "true");
+      if (dots[i]) dots[i].classList.remove("active");
+      i = (n + bgs.length) % bgs.length;
+      bgs[i].classList.add("active"); bgs[i].setAttribute("aria-hidden", "false");
+      if (dots[i]) dots[i].classList.add("active");
+    }
+    function start() {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      clearInterval(timer); timer = setInterval(function () { show(i + 1); }, 5000);
+    }
+    dots.forEach(function (d, n) { d.addEventListener("click", function () { show(n); start(); }); });
+    start();
+  })();
+</script>
+{% endblock %}

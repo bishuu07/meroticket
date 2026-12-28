@@ -1,0 +1,12 @@
+{% extends "ticket/account/_base.html" %}
+{% block title %}Tickets sent to me{% endblock %}
+{% block account_content %}
+<h1 class="section-title mb-1">Tickets sent to me</h1>
+<p class="small text-muted mb-3">Tickets other MeroTicket users transferred to you. Show the QR code at the gate.</p>
+{% for item in ticket_data %}
+  <div class="small text-muted mb-1">From {{ item.ticket.transferred_from.get_full_name|default:item.ticket.transferred_from.email }} · {{ item.ticket.transferred_at|date:"d M Y" }}</div>
+  {% include "ticket/partials/e_ticket.html" with ticket=item.ticket qr=item.qr_base64 %}
+{% empty %}
+  <div class="mt-card mt-card-body text-center text-muted">No one has sent you a ticket yet.</div>
+{% endfor %}
+{% endblock %}

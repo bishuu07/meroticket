@@ -1,0 +1,51 @@
+{% load mt_tags %}
+<article class="ticket-card">
+  {# Left stub: photo inside the ticket outline #}
+  <a href="{{ event.get_absolute_url }}" class="tc-art" aria-label="{{ event.name }}">
+    {% include "ticket/partials/ticket_stub.html" with in_card=1 %}
+  </a>
+  {# Right body: outline (viewBox starts at x=258, matching the design's coordinates) #}
+  <div class="tc-body">
+    <svg class="tc-shape" viewBox="258 0 764 240" preserveAspectRatio="none" aria-hidden="true">
+      {# straight left edge; the half-circle notches on the tear line are cut by CSS (.ticket-card mask) so they stay round #}
+      <path fill="#fff" d="M256 0H1020Q1022 0 1022 2V238Q1022 240 1020 240H256Z"/>
+      <path fill="none" stroke="#111" stroke-width="2" vector-effect="non-scaling-stroke" d="M300 7H1012V237H300Q298 219 280 216V27Q298 24 300 7Z"/>
+      {# Tear line: dark dots centred between the stub's border (x=254) and the body's border (x=280) #}
+      <path class="tc-perf" stroke-width="4" stroke-linecap="round" stroke-dasharray="0 7" vector-effect="non-scaling-stroke" d="M267 29V211"/>
+    </svg>
+  <div class="tc-main">
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <a href="{{ event.get_absolute_url }}" class="tc-title">{{ event.name }}</a>
+      <span class="tc-loc"><i class="bi bi-geo-alt-fill"></i> {{ event.city|default:event.location|default:"Nepal" }}</span>
+      <button type="button" class="tc-share ms-auto" data-share="{{ request.scheme }}://{{ request.get_host }}{{ event.get_absolute_url }}" data-title="{{ event.name }}">Share <i class="bi bi-share"></i></button>
+    </div>
+    {# Phone only: the right stub (date / venue) is hidden below 768px #}
+    <div class="tc-meta">
+      <span><i class="bi bi-calendar-event"></i> {{ event.date|date:"M d, Y" }}</span>
+      <span><i class="bi bi-building"></i> {{ event.location|default:"TBA" }}</span>
+      <span><i class="bi bi-ticket-perforated"></i> {% if event.total_available > 0 %}Tickets available{% else %}Sold out{% endif %}</span>
+    </div>
+    <p class="tc-desc">{{ event.description|default:"Details coming soon." }}</p>
+    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+      <div class="tc-org d-flex align-items-center gap-2">
+        {% if event.organizer.logo %}<img src="{{ event.organizer.logo.url }}" class="rounded-circle object-cover" alt="">
+        {% else %}<span class="avatar">{{ event.organizer.company_name|default:"M"|first|upper }}</span>{% endif %}
+        <span><span class="tc-by-long">Organized </span>by <b>{{ event.organizer.company_name|default:"Mero Ticket" }}</b></span>
+      </div>
+      <a href="{{ event.get_absolute_url }}" class="tc-view">View Details</a>
+    </div>
+  </div>
+  <div class="tc-stub" aria-hidden="true">
+    <div class="barcode"></div>
+    <div class="vtext"><span>Ticket Number :</span><span>978-0-{{ event.pk|stringformat:"04d" }}</span></div>
+    <div class="info">
+      <div><b>Tickets</b>{% if event.total_available > 0 %}On sale{% else %}Sold out{% endif %}</div>
+      <div><b>Location</b>{{ event.location|default:"TBA"|truncatechars:26 }}</div>
+      <div><b>Date</b>{{ event.date|date:"F d , Y" }}</div>
+      <div><b style="font-size:.6rem">TICKETS</b>
+        {% with types=event.available_ticket_types %}<div class="tt-mini">{% for t in types|slice:":3" %}<span>{{ t.name|upper|truncatechars:7 }}</span>{% endfor %}{% if types|length > 1 %}<b class="tt-more">+{{ types|length|add:"-1" }}</b>{% endif %}</div>{% endwith %}
+      </div>
+    </div>
+  </div>
+  </div>{# /.tc-body #}
+</article>

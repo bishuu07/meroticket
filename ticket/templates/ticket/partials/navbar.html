@@ -1,0 +1,68 @@
+{% load static %}
+{% with un=request.resolver_match.url_name slug=request.resolver_match.kwargs.slug %}
+<nav class="navbar navbar-expand-lg mt-nav {% if bordered %}bordered{% endif %}">
+  <div class="container">
+    <a class="logo-box me-4" href="{% url 'home' %}" aria-label="{{ siteinfo.site_name|default:'MeroTicket' }} home">
+      <img src="{% static 'images/brand/meroticket-logo.svg' %}" alt="{{ siteinfo.site_name|default:'MeroTicket' }}">
+    </a>
+
+    <div class="d-flex align-items-center gap-1 order-lg-last">
+      {% if user.is_authenticated %}
+        {% if not is_gate_staff_user %}{# gate staff only scan: no notifications / cart #}
+        <a href="{% url 'notifications' %}" class="btn btn-icon text-white position-relative" title="Notifications">
+          <i class="bi bi-bell"></i>{% if unread_notifications %}<span class="badge-dot">{{ unread_notifications }}</span>{% endif %}
+        </a>
+        <a href="{% url 'cart' %}" class="btn btn-icon text-white position-relative" title="Cart">
+          <i class="bi bi-bag"></i>{% if cart_count %}<span class="badge-dot">{{ cart_count }}</span>{% endif %}
+        </a>
+        {% endif %}
+        <div class="dropdown ms-1">
+          <a href="#" class="d-flex align-items-center" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">
+            {% if user.profile.avatar %}<img src="{{ user.profile.avatar.url }}" class="avatar" alt="">
+            {% else %}<span class="avatar">{{ user.first_name|default:user.username|first|upper }}</span>{% endif %}
+          </a>
+          <ul class="dropdown-menu dropdown-menu-end shadow p-2" style="min-width:230px">
+            <li class="px-3 py-2"><div class="fw-semibold">{{ user.get_full_name|default:user.username }}</div><small class="text-muted">{{ user.email }}</small></li>
+            <li><hr class="dropdown-divider"></li>
+            {% if is_gate_staff_user %}{# scanner-only login: just the scanner, their log and log out #}
+            <li><a class="dropdown-item rounded" href="{% url 'scanner_page' %}"><i class="bi bi-qr-code-scan me-2"></i>Ticket scanner</a></li>
+            <li><a class="dropdown-item rounded" href="{% url 'scanner_log' %}"><i class="bi bi-list-check me-2"></i>My scans</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item rounded text-danger" href="{% url 'logout' %}"><i class="bi bi-box-arrow-right me-2"></i>Log out</a></li>
+            {% else %}
+            <li><a class="dropdown-item rounded" href="{% url 'profile' %}"><i class="bi bi-person me-2"></i>My profile</a></li>
+            <li><a class="dropdown-item rounded" href="{% url 'bookings' %}"><i class="bi bi-ticket-perforated me-2"></i>My bookings</a></li>
+            <li><a class="dropdown-item rounded" href="{% url 'wishlist' %}"><i class="bi bi-heart me-2"></i>Wishlist</a></li>
+            {% if is_organizer_user %}<li><a class="dropdown-item rounded" href="{% url 'organizer_dashboard' %}"><i class="bi bi-speedometer2 me-2"></i>Organizer panel</a></li>{% endif %}
+            {% if user.is_staff or is_organizer_user %}<li><a class="dropdown-item rounded" href="{% url 'scanner_page' %}"><i class="bi bi-qr-code-scan me-2"></i>Ticket scanner</a></li>{% endif %}
+            {% if user.is_staff %}<li><a class="dropdown-item rounded" href="{% url 'panel_dashboard' %}"><i class="bi bi-graph-up me-2"></i>Admin dashboard</a></li>{% endif %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item rounded" href="{% url 'account_settings' %}"><i class="bi bi-gear me-2"></i>Settings</a></li>
+            <li><a class="dropdown-item rounded text-danger" href="{% url 'logout' %}"><i class="bi bi-box-arrow-right me-2"></i>Log out</a></li>
+            {% endif %}
+          </ul>
+        </div>
+      {% endif %}
+      <button class="navbar-toggler ms-1" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-label="Menu">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+    </div>
+
+    <div class="collapse navbar-collapse" id="mainNav">
+      <ul class="navbar-nav ms-lg-auto me-lg-2 align-items-lg-center">
+        <li class="nav-item"><a class="nav-link {% if un == 'home' %}active{% endif %}" href="{% url 'home' %}">Home</a></li>
+        <li class="nav-item"><a class="nav-link {% if slug == 'about' %}active{% endif %}" href="{% url 'page' 'about' %}">About us</a></li>
+        <li class="nav-item"><a class="nav-link {% if slug == 'privacy' %}active{% endif %}" href="{% url 'page' 'privacy' %}">Private policies</a></li>
+        <li class="nav-item"><a class="nav-link {% if un == 'testimonials' %}active{% endif %}" href="{% url 'testimonials' %}">Write review</a></li>
+        <li class="nav-item"><a class="nav-link {% if slug == 'contact' %}active{% endif %}" href="{% url 'page' 'contact' %}">Contact us</a></li>
+        {% if not user.is_authenticated %}
+          <li class="nav-item d-none d-lg-block"><span class="divider-v d-inline-block align-middle"></span></li>
+          <li class="nav-item"><a class="nav-link nav-auth" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" data-bs-toggle="modal" data-bs-target="#loginModal"><i class="bi bi-person me-1"></i>Log in</a></li>
+          <li class="nav-item d-none d-lg-block"><span class="divider-v d-inline-block align-middle"></span></li>
+          <li class="nav-item"><a class="nav-link nav-auth" href="{% url 'register' %}" data-bs-toggle="modal" data-bs-target="#registerModal">Register</a></li>
+        {% endif %}
+      </ul>
+    </div>
+  </div>
+</nav>
+{% endwith %}

@@ -1,0 +1,72 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Reviews{% endblock %}
+{% block header_class %}tint-reviews{% endblock %}
+{% block hero %}
+<div class="content-hero">
+  <h1>Your Experience, Your Voice</h1>
+  <p>Had a great time at the event? Share your experience, tell us what you loved, and let us know how we can make your next Mero Ticket experience even better.</p>
+</div>
+{% endblock %}
+
+{% block content %}
+<section class="container section" style="max-width:1000px">
+  <div class="bubbles">
+    <div class="bubble-wrap">
+      <div class="quote-big">❝</div>
+      <div class="quote-head">What<br>&nbsp;Our Clients are<br>Saying</div>
+    </div>
+    {% for r in items %}
+    <div class="bubble-wrap">
+      <div class="bubble">
+        {{ r.text }}
+        <div class="stars">{% for i in "12345"|make_list %}{% if forloop.counter <= r.rating %}<i class="bi bi-star-fill"></i>{% endif %}{% endfor %}</div>
+      </div>
+      <div class="bubble-who">
+        {% if r.photo %}<img src="{{ r.photo.url }}" class="avatar object-cover" alt="">{% else %}<span class="avatar">{{ r.name|first|upper }}</span>{% endif %}
+        <div><span class="n">{{ r.name }}</span>{% if r.when %}<small>{{ r.when|timesince|truncatewords:2|cut:"," }} ago</small>{% elif r.role %}<small>{{ r.role }}</small>{% endif %}</div>
+      </div>
+    </div>
+    {% empty %}
+    <div class="bubble-wrap"><div class="bubble">No reviews yet — be the first to share your experience!</div></div>
+    {% endfor %}
+  </div>
+
+  <div class="text-center mt-4">
+    {% if user.is_authenticated %}
+      <button class="btn btn-primary px-5" type="button" data-bs-toggle="collapse" data-bs-target="#reviewForm">Write Review</button>
+    {% else %}
+      <a class="btn btn-primary px-5" href="{% url 'login' %}?next={% url 'testimonials' %}" data-bs-toggle="modal" data-bs-target="#loginModal">Write Review</a>
+    {% endif %}
+  </div>
+
+  {% if user.is_authenticated %}
+  <div class="collapse {% if open_form %}show{% endif %} mt-4" id="reviewForm">
+    <form method="post" class="panel mx-auto" style="max-width:640px" novalidate>
+      {% csrf_token %}
+      <h2 class="h5 fw-bold mb-3">Share your experience</h2>
+      <div class="star-input mb-2">
+        {% for v, label in form.fields.rating.choices %}
+          <input type="radio" name="rating" id="sr{{ v }}" value="{{ v }}" {% if form.rating.value|stringformat:"s" == v|stringformat:"s" %}checked{% endif %} required>
+          <label for="sr{{ v }}" title="{{ v }} star{{ v|pluralize }}">★</label>
+        {% endfor %}
+      </div>
+      {{ form.rating.errors }}
+      <div class="row g-3">
+        <div class="col-sm-6">{% include "auth/_field.html" with field=form.name wrap="" %}</div>
+        <div class="col-sm-6">{% include "auth/_field.html" with field=form.role wrap="" placeholder="e.g. Music fan, Pokhara" %}</div>
+        <div class="col-12">{% include "auth/_field.html" with field=form.quote wrap="" %}</div>
+      </div>
+      <button class="btn btn-primary mt-3">Submit review</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="cta-yellow mt-5">
+    <span class="avatar avatar-lg mx-auto" style="width:60px;height:60px;background:var(--mt-navy);color:var(--mt-accent)"><i class="bi bi-headset"></i></span>
+    <h4>Contact Us to Get Your Event Started</h4>
+    <p class="small mb-3">We're here to help you manage tickets and connect with your audience.</p>
+    <a href="{% url 'page' 'contact' %}" class="btn btn-navy px-5">GET IN TOUCH</a>
+  </div>
+</section>
+{% endblock %}

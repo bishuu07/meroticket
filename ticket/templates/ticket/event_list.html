@@ -1,0 +1,103 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}{% if category %}{{ category.name }} events{% else %}Events{% endif %}{% endblock %}
+
+{% block header_class %}has-photo{% endblock %}
+{% block hero %}<div class="content-hero"><h1>{% if category %}{{ category.icon }} {{ category.name }}{% else %}Explore Events{% endif %}</h1><p>Concerts, festivals, sports, comedy &amp; more across Nepal.</p></div>{% endblock %}
+{% block content %}
+<section class="container section-sm">
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+    <div>
+      <div class="eyebrow">{% if category %}{{ category.icon }} Category{% else %}Explore{% endif %}</div>
+      <h2 class="line-heading mb-1" style="font-size:1.6rem">{% if category %}{{ category.name }}{% elif q %}Results for “{{ q }}”{% else %}All events{% endif %}</h2>
+      <small class="text-muted">{{ page_obj.paginator.count }} event{{ page_obj.paginator.count|pluralize }} found</small>
+    </div>
+    <form method="get" class="d-flex gap-2" action="{% url 'event_list' %}">
+      {% if category %}<input type="hidden" name="category" value="{{ category.slug }}">{% endif %}
+      {% for k, v in params.items %}{% if k != 'sort' and k != 'page' and k != 'category' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+      <select name="sort" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Sort">
+        <option value="date" {% if params.sort == 'date' or not params.sort %}selected{% endif %}>Soonest first</option>
+        <option value="price" {% if params.sort == 'price' %}selected{% endif %}>Price: low to high</option>
+        <option value="-price" {% if params.sort == '-price' %}selected{% endif %}>Price: high to low</option>
+        <option value="new" {% if params.sort == 'new' %}selected{% endif %}>Newly added</option>
+      </select> 
+    </form>
+  </div>
+
+  <div class="d-flex flex-wrap gap-2 pb-2 mb-3">{# chips wrap onto more lines: no sideways swiping #}
+    <a href="{% url 'event_list' %}?{% qs category='' page='' %}" class="pill {% if not category %}active{% endif %}">All</a>
+    {% for c in categories %}
+      <a href="{% url 'event_list' %}?{% qs category=c.slug page='' %}" class="pill {% if category.pk == c.pk %}active{% endif %}">{{ c.icon }} {{ c.name }}</a>
+    {% endfor %}
+  </div>
+
+  <div class="row g-4">
+    <!-- Filters -->
+    <aside class="col-lg-3">
+      <form method="get" action="{% url 'event_list' %}" class="mt-card mt-card-body">
+        {% if category %}<input type="hidden" name="category" value="{{ category.slug }}">{% endif %}
+        <h6 class="fw-semibold mb-3"><i class="bi bi-sliders me-1"></i> Filters</h6>
+        <div class="mb-3">
+          <label class="form-label">Keyword</label>
+          <input type="search" name="q" value="{{ params.q|default:'' }}" class="form-control" placeholder="Event, artist, venue">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">City / venue</label>
+          <input type="text" name="city" value="{{ params.city|default:'' }}" class="form-control" placeholder="e.g. Kathmandu">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Date</label>
+          <div class="d-grid gap-2">
+            <input type="date" name="date_from" value="{{ params.date_from|default:'' }}" class="form-control" aria-label="From">
+            <input type="date" name="date_to" value="{{ params.date_to|default:'' }}" class="form-control" aria-label="To">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Price (Rs.)</label>
+          <div class="d-flex gap-2">
+            <input type="number" min="0" name="price_min" value="{{ params.price_min|default:'' }}" class="form-control" placeholder="Min">
+            <input type="number" min="0" name="price_max" value="{{ params.price_max|default:'' }}" class="form-control" placeholder="Max">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Show</label>
+          <select name="when" class="form-select">
+            <option value="upcoming" {% if params.when == 'upcoming' or not params.when %}selected{% endif %}>Upcoming</option>
+            <option value="past" {% if params.when == 'past' %}selected{% endif %}>Past events</option>
+            <option value="all" {% if params.when == 'all' %}selected{% endif %}>All</option>
+          </select>
+        </div>
+        <div class="d-grid gap-2">
+          <button class="btn btn-dark">Apply filters</button>
+          <a href="{% if category %}{% url 'category' category.slug %}{% else %}{% url 'event_list' %}{% endif %}" class="btn btn-link btn-sm text-muted">Reset</a>
+        </div>
+      </form>
+    </aside>
+
+    <!-- Results -->
+    <div class="col-lg-9">
+      {% if events %}
+        <div class="tc-list">{% for event in events %}{% include "ticket/partials/ticket_card.html" %}{% endfor %}</div>
+        {% if page_obj.has_other_pages %}
+        <nav class="mt-4 d-flex justify-content-center">
+          <ul class="pagination">
+            {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?{% qs page=page_obj.previous_page_number %}">‹</a></li>{% endif %}
+            {% for n in page_obj.paginator.page_range %}
+              <li class="page-item {% if n == page_obj.number %}active{% endif %}"><a class="page-link" href="?{% qs page=n %}">{{ n }}</a></li>
+            {% endfor %}
+            {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?{% qs page=page_obj.next_page_number %}">›</a></li>{% endif %}
+          </ul>
+        </nav>
+        {% endif %}
+      {% else %}
+        <div class="mt-card empty-state">
+          <i class="bi bi-search"></i>
+          <h5 class="mt-3 text-dark">No events match your filters</h5>
+          <p>Try a different keyword or clear the filters.</p>
+          <a href="{% url 'event_list' %}" class="btn btn-outline-dark btn-sm">Clear filters</a>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

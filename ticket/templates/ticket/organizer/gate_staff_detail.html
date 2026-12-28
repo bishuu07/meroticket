@@ -1,0 +1,45 @@
+{% extends "ticket/organizer/_base.html" %}
+{% block title %}{{ gs.display_name }} – gate staff{% endblock %}
+{% block org_content %}
+<a href="{% url 'organizer_gate_staff' %}" class="back-link"><i class="bi bi-arrow-left"></i> Gate staff</a>
+<div class="d-flex flex-wrap align-items-center gap-2 mt-2 mb-3">
+  <h1 class="section-title m-0">{{ gs.display_name }}</h1>
+  {% if gs.active %}<span class="tag tag-success">Active</span>{% else %}<span class="tag tag-muted">Deactivated</span>{% endif %}
+  <small class="text-muted">username: <strong>{{ gs.user.username }}</strong>{% if gs.user.last_login %} · last login {{ gs.user.last_login|date:"d M, h:i A" }}{% endif %}</small>
+</div>
+
+{% url 'organizer_gate_staff_detail' gs.pk as base_url %}
+{% include "ticket/partials/scan_log_body.html" with base_url=base_url %}
+
+<div class="row g-3 mt-2">
+  <div class="col-lg-7">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-3">Details & events</h6>
+      <form method="post" novalidate>
+        {% csrf_token %}<input type="hidden" name="action" value="update">
+        {% include "auth/_field.html" with field=edit_form.full_name %}
+        <label class="form-label">{{ edit_form.events.label }}</label>
+        <div class="gate-events mb-1">{% for cb in edit_form.events %}<label class="form-check">{{ cb.tag }} <span class="form-check-label">{{ cb.choice_label }}</span></label>{% endfor %}</div>
+        <div class="form-text mb-3">{{ edit_form.events.help_text }}</div>
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" role="switch" name="active" id="id_active" {% if edit_form.active.value %}checked{% endif %}>
+          <label class="form-check-label" for="id_active">{{ edit_form.active.label }}</label>
+        </div>
+        <button class="btn btn-primary btn-sm">Save</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-3">Reset password</h6>
+      <form method="post" novalidate autocomplete="off">
+        {% csrf_token %}<input type="hidden" name="action" value="password">
+        {% include "auth/_field.html" with field=pw_form.password1 %}
+        {% include "auth/_field.html" with field=pw_form.password2 %}
+        <button class="btn btn-outline-dark btn-sm">Set new password</button>
+        <div class="form-text mt-2">They are signed out on all devices and must use the new password.</div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

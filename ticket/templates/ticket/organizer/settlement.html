@@ -1,0 +1,20 @@
+{% extends "ticket/organizer/_base.html" %}
+{% load mt_tags %}
+{% block title %}Settlement · {{ event.name }}{% endblock %}
+{% block org_content %}
+<a href="{% url 'organizer_events' %}" class="back-link d-print-none"><i class="bi bi-arrow-left"></i> My events</a>
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mt-3 mb-3">
+  <div>
+    <h1 class="section-title mb-0">Settlement &ndash; {{ event.name }}</h1>
+    <small class="text-muted">{{ event.date|date:"D, d M Y h:i A" }}{% if event.status != 'approved' %} · {{ event.get_status_display }}{% endif %}</small>
+  </div>
+  <div class="d-flex gap-2 d-print-none">
+    <a href="{% url 'organizer_event_report' event.pk %}" class="btn btn-sm btn-dark"><i class="bi bi-bar-chart-line me-1"></i> Event report</a>
+    <button type="button" class="btn btn-sm btn-outline-dark" onclick="window.print()"><i class="bi bi-printer me-1"></i> Print</button>
+  </div>
+</div>
+{% include "ticket/partials/settlement_body.html" with show_income=0 %}
+{% if not event.is_completed %}
+<p class="small text-muted">MeroTicket completes the settlement after the event and records your payout. You will get an email when it is done.</p>
+{% endif %}
+{% endblock %}

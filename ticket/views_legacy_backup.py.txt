@@ -1,0 +1,857 @@
+
+import base64
+import requests
+
+from decimal import Decimal
+from django.shortcuts import render, redirect, get_object_or_404
+
+from .fonepay_utils import generate_hmac_sha512, make_prn
+from .models import FonepayQRRequest, PaymentOrder, TicketType, Ticket, Display
+from django.utils.crypto import get_random_string
+import qrcode
+from io import BytesIO
+from django.core.files import File
+from .models import Event, TicketType, ScanLog
+from django.utils import timezone
+from django.conf import settings
+import uuid, os, json, requests, qr_code, logging
+from django.views.decorators.csrf import csrf_exempt
+from django.http import HttpResponse, JsonResponse,  HttpResponseBadRequest, HttpResponseForbidden
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
+from django.urls import reverse
+from reportlab.lib.pagesizes import letter
+from django.db import transaction
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth import logout
+from django.contrib import messages
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def home(request):
+    events = Event.objects.all()
+    ads = Display.objects.all()
+    
+    return render(request, 'ticket/home.html', {
+        'events': events,
+        'ads': ads,
+    })
+
+def staff_logout(request):
+    logout(request)
+    return redirect('login') 
+    
+
+
+
+
+def ticket_success(request, ticket_id):
+    ticket = Ticket.objects.get(id=ticket_id)
+    return render(request, 'ticket/success.html', {'ticket': ticket})
+
+
+
+logger = logging.getLogger("ticket")
+
+def buy_ticket(request, tickettype_id):
+    ticket_type = get_object_or_404(TicketType, id=tickettype_id)
+
+    qty = int(request.GET.get("qty", 1))
+    qty = max(1, qty)
+
+    remaining = ticket_type.limit
+
+    # ✅ SOLD OUT CHECK
+    if remaining <= 0:
+        messages.error(
+            request,
+            f"❌ '{ticket_type.name}' tickets are SOLD OUT."
+        )
+        return redirect("home")   # <-- your home page URL name
+
+    # Limit qty
+    if qty > remaining:
+        qty = remaining
+
+    total_price = ticket_type.price * qty
+
+    request.session["selected_qty"] = qty
+    request.session["selected_ticket_type_id"] = tickettype_id
+
+    return render(request, "ticket/checkout.html", {
+        "ticket_type": ticket_type,
+        "qty": qty,
+        "max_qty": remaining,
+        "total_price": total_price
+    })
+
+
+
+
+def initiate_khalti(request):
+    logger.debug("initiate_khalti called, method=%s", request.method)
+
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request method"}, status=400)
+
+    try:
+        payload = json.loads(request.body)
+
+        ticket_type_id = request.session.get("selected_ticket_type_id") or payload.get("ticket_type_id")
+
+        name = payload.get("name")
+        phone = payload.get("phone")
+        email = payload.get("email")
+
+        # ⭐ NEW: Read quantity
+        qty = int(payload.get("qty", 1))
+        request.session["selected_qty"] = qty
+
+        request.session["purchaser_name"] = name
+        request.session["purchaser_phone"] = phone
+        request.session["purchaser_email"] = email
+
+        logger.debug(
+            "Initiate payload: ticket_type_id=%s name=%s phone=%s qty=%s",
+            ticket_type_id, name, phone, qty
+        )
+
+        if not ticket_type_id or not name or not phone or not email:
+            return JsonResponse(
+                {"error": "Missing required fields (ticket_type_id, name, phone, email)"},
+                status=400
+            )
+        
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError
+
+        try:
+            validate_email(email)
+        except ValidationError:
+            return JsonResponse(
+                {"error": "Invalid email address"},
+                status=400
+            )
+
+
+        ticket_type = TicketType.objects.get(id=ticket_type_id)
+
+    except Exception as e:
+        logger.exception("Bad payload or missing TicketType: %s", e)
+        return JsonResponse({"error": "Invalid payload or ticket type", "details": str(e)}, status=400)
+
+    # ------------------------------------
+    # Purchase Order ID
+    # ------------------------------------
+    purchase_order_id = f"ORDER-{uuid.uuid4().hex[:12]}"
+    return_url = request.build_absolute_uri(reverse('khalti_callback'))
+
+    # ------------------------------------
+    # ⭐ FIXED AMOUNT (price × qty × 100)
+    # ------------------------------------
+    total_amount = int(ticket_type.price * qty * 100)
+
+    if not phone.isdigit() or len(phone) != 10:
+        return JsonResponse(
+            {"error": "Invalid phone number"},
+            status=400
+        )
+
+    initiate_payload = {
+        "return_url": return_url,
+        "website_url": request.build_absolute_uri('/'),
+        "amount": total_amount,        
+        "purchase_order_id": purchase_order_id,
+        "purchase_order_name": f"{ticket_type.event.name} - {ticket_type.name}",
+        "customer_info": {
+            "name": name,
+            "phone": phone,
+            "email": email
+        }
+    }
+
+    headers = {
+        "Authorization": f"Key {settings.KHALTI_SECRET_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    logger.debug(
+        "Calling Khalti initiate with url=%s payload=%s",
+        settings.KHALTI_INITIATE_URL, initiate_payload
+    )
+
+    # ------------------------------------
+    # Call Khalti API
+    # ------------------------------------
+    try:
+        resp = requests.post(
+            settings.KHALTI_INITIATE_URL,
+            json=initiate_payload,
+            headers=headers,
+            timeout=20
+        )
+
+        logger.debug("Khalti /initiate response status=%s", resp.status_code)
+
+        try:
+            resp_json = resp.json()
+        except Exception as e:
+            logger.exception("Failed to parse JSON from Khalti initiate: %s", e)
+            resp_json = {"error": "invalid_json_response", "raw": resp.text}
+
+        logger.debug("Khalti /initiate response json: %s", resp_json)
+
+        # -------------------------------
+# Handle non-success response
+# -------------------------------
+        if resp.status_code != 200:
+            logger.error("Khalti initiate failed: %s", resp_json)
+            return JsonResponse(resp_json, status=resp.status_code)
+
+        # -------------------------------
+        # Save successful initiation
+        # -------------------------------
+        from .models import PaymentOrder
+
+        PaymentOrder.objects.create(
+            purchase_order_id=purchase_order_id,
+            pidx=resp_json.get("pidx"),
+            ticket_type=ticket_type,
+            name=name,
+            phone=phone,
+            email=email,
+            quantity=qty,
+            raw_response=resp_json
+        )
+
+        return JsonResponse(resp_json)
+
+
+    except requests.RequestException as e:
+        logger.exception("Network error during Khalti initiate: %s", e)
+        return JsonResponse({"error": "Failed to contact Khalti", "details": str(e)}, status=500)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def finalize_tickets(po, transaction_id, raw_response):
+    """
+    Shared logic to finalize a PaymentOrder:
+    1. Lock and update stock.
+    2. Create Ticket objects.
+    3. Generate QR and PDF assets.
+    4. Send email.
+    """
+    tickets = []
+    try:
+        with transaction.atomic():
+            # Prevent double-processing
+            if po.is_verified:
+                logger.warning("Payment already processed for order %s", po.purchase_order_id)
+                return None
+
+            # Lock TicketType
+            tt = TicketType.objects.select_for_update().get(pk=po.ticket_type_id)
+            qty = po.quantity
+
+            # Check stock
+            if tt.limit < qty:
+                logger.error("Insufficient tickets for order %s: remaining=%s requested=%s", po.purchase_order_id, tt.limit, qty)
+                return "insufficient_stock"
+
+            # Deduct stock
+            tt.limit -= qty
+            tt.sold = (tt.sold or 0) + qty
+            tt.save(update_fields=["limit", "sold"])
+
+            # Mark payment as verified
+            po.is_verified = True
+            po.verified_at = timezone.now()
+            po.raw_response = raw_response
+            po.transaction_id = transaction_id
+            po.save(update_fields=["is_verified", "verified_at", "raw_response", "transaction_id"])
+
+            # Create tickets
+            for _ in range(qty):
+                ticket = Ticket.objects.create(
+                    ticket_type=tt,
+                    purchaser_name=po.name,
+                    purchaser_phone=po.phone,
+                    purchaser_email=po.email,
+                    payment_status="PAID",
+                    khalti_ref=transaction_id if po.payment_method == 'khalti' else "",
+                    status="VALID"
+                )
+                tickets.append(ticket)
+
+    except Exception as e:
+        logger.exception("Error finalizing tickets for order %s: %s", po.purchase_order_id, e)
+        return "error"
+
+    # Asset Generation (QR & PDF) - Outside transaction
+    for ticket in tickets:
+        try:
+            # QR Code
+            qr_payload = f"TICKET:{ticket.id}:{ticket.qr_token}"
+            qr_img = qrcode.make(qr_payload)
+            qr_io = BytesIO()
+            qr_img.save(qr_io, format="PNG")
+            qr_io.seek(0)
+            ticket.qr_image.save(f"ticket_{ticket.id}.png", File(qr_io), save=False)
+
+            # PDF Receipt
+            pdf_io = BytesIO()
+            c = canvas.Canvas(pdf_io, pagesize=A4)
+            x, y = 50, 800
+            c.setFont("Helvetica-Bold", 16)
+            c.drawString(x, y, "MeroTicket - Receipt")
+            c.setFont("Helvetica", 12)
+            y -= 30
+            c.drawString(x, y, f"Ticket ID: {ticket.id}")
+            y -= 20
+            c.drawString(x, y, f"Event: {ticket.ticket_type.event.name}")
+            y -= 20
+            c.drawString(x, y, f"Ticket Type: {ticket.ticket_type.name}")
+            y -= 20
+            c.drawString(x, y, f"Price (Rs): {ticket.ticket_type.price}")
+            y -= 30
+            qr_io.seek(0)
+            qr_reader = ImageReader(qr_io)
+            c.drawImage(qr_reader, x, y - 150, width=150, height=150)
+            c.save()
+            pdf_io.seek(0)
+            ticket.receipt_pdf.save(f"receipt_{ticket.id}.pdf", File(pdf_io), save=False)
+            ticket.save()
+        except Exception:
+            logger.exception("Failed generating assets for ticket %s", ticket.id)
+
+    # Email Sending
+    if tickets and po.email:
+        try:
+            from django.core.mail import EmailMessage
+            subject = f"🎟 Your Ticket for {tickets[0].ticket_type.event.name}"
+            body = f"Hello {po.name},\n\nYour payment was successful.\nYour ticket(s) are attached.\n\nPlease bring the QR code to the event.\n\nThank you!"
+            email = EmailMessage(
+                subject=subject, body=body,
+                from_email=settings.DEFAULT_FROM_EMAIL, to=[po.email]
+            )
+            for ticket in tickets:
+                if ticket.receipt_pdf:
+                    email.attach_file(ticket.receipt_pdf.path)
+            email.send(fail_silently=True)
+        except Exception:
+            logger.error("Failed to send email for order %s", po.purchase_order_id)
+
+    return tickets
+
+
+def khalti_callback(request):
+    logger.debug("khalti_callback GET params: %s", request.GET.dict())
+    pidx = request.GET.get("pidx")
+    if not pidx:
+        return HttpResponseBadRequest("Missing pidx")
+
+    headers = {
+        "Authorization": f"Key {settings.KHALTI_SECRET_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        resp = requests.post(settings.KHALTI_VERIFY_URL, json={"pidx": pidx}, headers=headers, timeout=20)
+        resp.raise_for_status()
+        lookup = resp.json()
+    except requests.RequestException:
+        logger.exception("Khalti lookup failed")
+        return HttpResponse("Failed to verify payment with Khalti", status=500)
+
+    if lookup.get("status") != "Completed":
+        return HttpResponse(f"Payment not completed. Status: {lookup.get('status')}")
+
+    po = PaymentOrder.objects.filter(pidx=pidx).first()
+    if not po:
+        return HttpResponse("PaymentOrder not found", status=400)
+
+    if po.is_verified:
+        # Try to find a ticket for this order
+        ticket = Ticket.objects.filter(purchaser_email=po.email, purchase_time__gte=po.created_at).first()
+        if ticket:
+            return redirect("ticket_success", ticket_id=ticket.id)
+        return redirect("home")
+
+    transaction_id = lookup.get("transaction_id") or lookup.get("tidx") or ""
+    result = finalize_tickets(po, transaction_id, lookup)
+
+    if result == "insufficient_stock":
+        return HttpResponse("Not enough tickets remaining", status=400)
+    elif result == "error":
+        return HttpResponse("Internal server error", status=500)
+    elif result is None:
+        # Already processed
+        return redirect("home")
+
+    if len(result) == 1:
+        return redirect("ticket_success", ticket_id=result[0].id)
+    return render(request, "ticket/multi_success.html", {"tickets": result})
+
+
+
+
+
+
+
+from PIL import Image, ImageDraw, ImageFont
+from io import BytesIO
+
+def download_ticket_png(request, ticket_id):
+    ticket = get_object_or_404(Ticket, id=ticket_id)
+
+    # Create a white canvas (PNG image)
+    width, height = 800, 1000
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+
+    # Load fonts (PIL default font used if custom not found)
+    try:
+        title_font = ImageFont.truetype("arial.ttf", 36)
+        text_font = ImageFont.truetype("arial.ttf", 28)
+    except:
+        title_font = ImageFont.load_default()
+        text_font = ImageFont.load_default()
+
+    # ---- LOAD QR IMAGE ----
+    qr_img = Image.open(ticket.qr_image.path).resize((250, 250))
+    image.paste(qr_img, (50, 50))
+
+    # ---- ADD TEXT ----
+    draw.text((50, 330), "E-Ticket Confirmation", font=title_font, fill="black")
+
+    draw.text((50, 400), f"Ticket ID: {ticket.id}", font=text_font, fill="black")
+    draw.text((50, 450), f"Event: {ticket.ticket_type.event.name}", font=text_font, fill="black")
+    draw.text((50, 500), f"Ticket Type: {ticket.ticket_type.name}", font=text_font, fill="black")
+    draw.text((50, 550), f"Price: Rs. {ticket.ticket_type.price}", font=text_font, fill="black")
+    draw.text((50, 600), f"Phone: {ticket.purchaser_phone}", font=text_font, fill="black")
+
+    # ---- EXPORT PNG ----
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    buffer.seek(0)
+
+    response = HttpResponse(buffer, content_type="image/png")
+    response["Content-Disposition"] = f'attachment; filename="ticket-{ticket.id}.png"'
+
+    return response
+
+
+
+
+
+def ticket_success(request, ticket_id=None):
+    """
+    Displays ticket(s) that were purchased.
+    Supports 1 or multiple tickets.
+    """
+
+    ticket_list = []
+
+    if ticket_id:
+        # Single-ticket success
+        ticket = get_object_or_404(Ticket, id=ticket_id)
+        ticket_list = [ticket]
+    else:
+        # Multiple tickets: get stored list
+        ticket_ids = request.session.get("recent_tickets", [])
+        ticket_list = Ticket.objects.filter(id__in=ticket_ids)
+
+    ticket_data = []
+
+    for ticket in ticket_list:
+        # Generate QR
+        qr_payload = f"TICKET:{ticket.id}:{ticket.qr_token}"
+        qr_img = qrcode.make(qr_payload)
+
+        buffer = BytesIO()
+        qr_img.save(buffer, format="PNG")
+        qr_b64 = base64.b64encode(buffer.getvalue()).decode()
+
+        ticket_data.append({
+            "ticket": ticket,
+            "qr_base64": qr_b64
+        })
+
+    return render(request, "ticket/ticket_success.html", {
+        "ticket_data": ticket_data  # 👈 IMPORTANT: Your template expects this
+    })
+
+
+def staff_required(view_func):
+    return user_passes_test(lambda u: u.is_active and u.is_staff)(view_func)
+
+
+@staff_required
+@login_required
+def scanner_page(request):
+    """
+    Renders the scanning page (camera + JS).
+    Only staff users can access.
+    """
+    # Extra safety: if someone reaches the page while not staff, block
+    if not request.user.is_staff:
+        return HttpResponseForbidden("You are not authorized to access the scanner.")
+
+    return render(request, "ticket/scan.html")
+
+import json
+
+
+from django.views.decorators.http import require_POST
+
+
+@require_POST 
+@login_required
+@user_passes_test(lambda u: u.is_active and u.is_staff)
+def verify_ticket(request):
+    """
+    POST JSON: { "qr_data": "<payload>" }
+    Returns JSON with status: valid / used / invalid / too_early
+    """
+    try:
+        data = json.loads(request.body)
+    except Exception:
+        return JsonResponse({"status": "invalid", "message": "Invalid JSON"}, status=400)
+
+    qr_data = data.get("qr_data")
+    if not qr_data:
+        return JsonResponse({"status": "invalid", "message": "No QR data provided"}, status=400)
+
+    # Expected format: "TICKET:<ticket_id>:<qr_token>"
+    try:
+        parts = qr_data.split(":")
+        if len(parts) == 3 and parts[0] == "TICKET":
+            ticket_id = parts[1]
+            qr_token = parts[2]
+        else:
+            return JsonResponse({"status": "invalid", "message": "Bad QR format"}, status=400)
+    except Exception:
+        return JsonResponse({"status": "invalid", "message": "Bad QR format"}, status=400)
+
+    try:
+        with transaction.atomic():
+            ticket = Ticket.objects.select_for_update().get(
+                id=ticket_id,
+                qr_token=qr_token
+            )
+
+            # Payment check
+            if ticket.payment_status != "PAID":
+                ScanLog.objects.create(ticket=ticket, staff=request.user, result="not_paid")
+                return JsonResponse(
+                    {"status": "invalid", "message": "Payment not completed"},
+                    status=400
+                )
+
+            tt = ticket.ticket_type
+            now = timezone.now()
+
+            # 🔹 TOO EARLY (NEW BEHAVIOR)
+            if tt.valid_from and now < tt.valid_from:
+                ScanLog.objects.create(ticket=ticket, staff=request.user, result="too_early")
+                return JsonResponse({
+                    "status": "too_early",
+                    "message": "Ticket not yet valid",
+                    "event": tt.event.name,
+                    "valid_from": tt.valid_from.strftime("%d %b %Y %I:%M %p")
+                }, status=200)
+
+            # Expired
+            if tt.valid_until and now > tt.valid_until:
+                ScanLog.objects.create(ticket=ticket, staff=request.user, result="expired")
+                return JsonResponse(
+                    {"status": "invalid", "message": "Ticket expired"},
+                    status=400
+                )
+
+            # Already used
+            if ticket.status == "USED":
+                ScanLog.objects.create(ticket=ticket, staff=request.user, result="already_used")
+                return JsonResponse(
+                    {"status": "used", "message": "Ticket already used"},
+                    status=200
+                )
+
+            # ✅ VALID — mark as used
+            ticket.status = "USED"
+            ticket.used_time = now
+            ticket.used_by = request.user
+            ticket.save()
+
+            ScanLog.objects.create(ticket=ticket, staff=request.user, result="valid")
+
+    except Ticket.DoesNotExist:
+        return JsonResponse(
+            {"status": "invalid", "message": "Ticket not found"},
+            status=404
+        )
+    except Exception as e:
+        return JsonResponse(
+            {"status": "invalid", "message": f"Server error: {str(e)}"},
+            status=500
+        )
+
+    return JsonResponse({
+        "status": "valid",
+        "ticket_id": str(ticket.id),
+        "event": ticket.ticket_type.event.name,
+        "type": ticket.ticket_type.name,
+        "message": "Ticket verified. Entry allowed."
+    }, status=200)
+
+
+@login_required
+def user_dashboard(request):
+    tickets = request.user.ticket_set.all()  # if users are linked
+    return render(request, "ticket/dashboard.html", {"tickets": tickets})
+
+
+
+logger = logging.getLogger(__name__)
+
+
+@csrf_exempt
+def initiate_fonepay(request):
+    """
+    Expected POST JSON:
+    {
+        "ticket_type_id": <int>,
+        "qty": <int>,
+        "name": "...",
+        "phone": "..."
+    }
+    Returns FonePay Dynamic QR JSON.
+    """
+
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+
+    # -------------------------
+    # Parse JSON
+    # -------------------------
+    try:
+        payload = json.loads(request.body)
+    except Exception:
+        logger.exception("Bad JSON in initiate_fonepay")
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    # -------------------------
+    # Extract required fields
+    # -------------------------
+    ticket_type_id = payload.get("ticket_type_id")
+    qty = int(payload.get("qty", 1))
+
+    if not ticket_type_id:
+        return JsonResponse({"error": "Missing ticket_type_id"}, status=400)
+
+    # -------------------------
+    # Fetch TicketType object
+    # -------------------------
+    try:
+        tt = TicketType.objects.get(pk=int(ticket_type_id))
+    except TicketType.DoesNotExist:
+        return JsonResponse({"error": "TicketType not found"}, status=404)
+
+    # -------------------------
+    # Prepare remarks
+    # -------------------------
+    remarks1 = tt.event.name[:30]
+    remarks2 = tt.name[:30]
+
+    # -------------------------
+    # Price calculation
+    # (FonePay requires integer amount)
+    # -------------------------
+    amount = int(tt.price * qty)
+    amount_str = str(amount)
+
+    # -------------------------
+    # Generate PRN + DV
+    # -------------------------
+    prn = make_prn()  # 32-char code
+
+    # DV message
+    dv_message = (
+        f"{amount_str},{prn},{settings.FONEPAY_MERCHANT_CODE},{remarks1},{remarks2}"
+    )
+
+    dv = generate_hmac_sha512(settings.FONEPAY_SECRET_KEY, dv_message)
+
+    # -------------------------
+    # Build payload for FonePay
+    # -------------------------
+    request_payload = {
+        "amount": amount_str,
+        "remarks1": remarks1,
+        "remarks2": remarks2,
+        "prn": prn,
+        "merchantCode": settings.FONEPAY_MERCHANT_CODE,
+        "dataValidation": dv,
+        "username": settings.FONEPAY_USERNAME,
+        "password": settings.FONEPAY_PASSWORD,
+    }
+
+    api_url = (
+        f"{settings.FONEPAY_API_BASE}/merchant/merchantDetailsForThirdParty/thirdPartyDynamicQrDownload"
+    )
+
+    logger.error("DEBUG-FP | Payload sent to FonePay: %s", request_payload)
+    logger.error("DEBUG-FP | DV message: %s", dv_message)
+    logger.error("DEBUG-FP | DV generated: %s", dv)
+    logger.error("DEBUG-FP | URL: %s", api_url)
+
+    # -------------------------
+    # API CALL
+    # -------------------------
+    try:
+        resp = requests.post(api_url, json=request_payload, timeout=20)
+        resp.raise_for_status()
+        resp_json = resp.json()
+        logger.error("DEBUG-FP | FULL RESPONSE from FonePay: %s", resp_json)
+    except requests.RequestException as e:
+        logger.exception("Network error calling FonePay API")
+        return JsonResponse(
+            {"error": "Failed contacting FonePay", "details": str(e)}, status=502
+        )
+    except Exception as e:
+        logger.exception("Invalid JSON from FonePay")
+        return JsonResponse(
+            {"error": "Invalid response from FonePay", "details": str(e)}, status=502
+        )
+
+    # -------------------------
+    # Save Payment Order
+    # -------------------------
+    purchase_order_id = f"FONEPAY-{prn}"
+
+    po = PaymentOrder.objects.create(
+        purchase_order_id=purchase_order_id,
+        ticket_type=tt,
+        name=payload.get("name", ""),
+        phone=payload.get("phone", ""),
+        email=payload.get("email", ""),
+        quantity=qty,
+        raw_response=resp_json,
+        payment_method="fonepay"
+    )
+
+    FonepayQRRequest.objects.create(
+        prn=prn,
+        payment_order=po,
+        amount=amount,
+        remarks1=remarks1,
+        remarks2=remarks2,
+        raw_response=resp_json,
+    )
+
+    # -------------------------
+    # Return final response
+    # -------------------------
+    result = {
+        "success": resp_json.get("success", True),
+        "qrMessage": resp_json.get("qrMessage"),
+        "thirdpartyQrWebSocketUrl": resp_json.get("thirdpartyQrWebSocketUrl"),
+        "prn": prn,
+        "payment_order_id": purchase_order_id,
+        "raw_fonepay_response": resp_json
+    }
+
+    logger.debug("FonePay QR created: prn=%s response=%s", prn, result)
+
+    return JsonResponse(result)
+
+
+
+# Endpoint: POST -> check_fonepay_qr_status
+@csrf_exempt
+def check_fonepay_qr_status(request):
+    """
+    POST JSON:
+      { "prn": "<prn>" }
+    Returns payment status: success / failed / pending
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+    try:
+        j = json.loads(request.body)
+    except Exception:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    prn = j.get("prn")
+    if not prn:
+        return JsonResponse({"error": "Missing prn"}, status=400)
+
+    # Build DV: PRN,MERCHANT-CODE
+    message = f"{prn},{settings.FONEPAY_MERCHANT_CODE}"
+    dv = generate_hmac_sha512(settings.FONEPAY_SECRET_KEY, message)
+
+    api_url = f"{settings.FONEPAY_API_BASE}/merchant/merchantDetailsForThirdParty/thirdPartyDynamicQrGetStatus"
+    payload = {
+        "prn": prn,
+        "merchantCode": settings.FONEPAY_MERCHANT_CODE, 
+        "dataValidation": dv,
+        "username": settings.FONEPAY_USERNAME,
+        "password": settings.FONEPAY_PASSWORD,
+    }
+
+    try:
+        resp = requests.post(api_url, json=payload, timeout=20)
+        resp.raise_for_status()
+        status_json = resp.json()
+    except requests.RequestException as e:
+        logger.exception("Network error checking FonePay QR status")
+        return JsonResponse({"error": "Failed contacting FonePay", "details": str(e)}, status=502)
+
+    # Example successful response contains: {"paymentStatus":"success","prn":...}
+    logger.debug("FonePay status for prn=%s -> %s", prn, status_json)
+
+    payment_status = status_json.get("paymentStatus") or status_json.get("payment_status") or status_json.get("paymentStatus".lower())
+    if payment_status:
+        payment_status = payment_status.lower()
+
+    if payment_status == "success":
+        req = FonepayQRRequest.objects.filter(prn=prn).select_related('payment_order').first()
+        if req and req.payment_order and not req.payment_order.is_verified:
+            t_id = status_json.get("fonepayBatchId") or status_json.get("uniqueId") or prn
+            finalize_tickets(req.payment_order, t_id, status_json)
+
+    return JsonResponse({"prn": prn, "paymentStatus": payment_status or "unknown", "raw": status_json})
+
+

@@ -1,0 +1,39 @@
+{% load static %}
+<footer class="mt-footer" id="contact">
+  <div class="container">
+    <div class="row g-4 g-lg-5">
+      <div class="col-lg-5">
+        <a class="logo-box" href="{% url 'home' %}"><img src="{% static 'images/brand/meroticket-logo.svg' %}" alt="{{ siteinfo.site_name|default:'MeroTicket' }}"></a>
+        <p class="about">From concerts and comedy shows to festivals and cultural events, {{ siteinfo.site_name|default:"Mero Tickets" }} makes discovering and booking events across Nepal easy.</p>
+        <div class="social">
+          <a class="fb" href="{{ siteinfo.facebook_url|default:'#' }}" target="_blank" rel="noopener" aria-label="Facebook"><i class="bi bi-facebook"></i></a>
+          <a class="ig" href="{{ siteinfo.instagram_url|default:'#' }}" target="_blank" rel="noopener" aria-label="Instagram"><i class="bi bi-instagram"></i></a>
+          <a class="x" href="{{ siteinfo.twitter_url|default:"#" }}" target="_blank" rel="noopener" aria-label="X"><i class="bi bi-twitter-x"></i></a>
+          <a class="wa" href="{% if siteinfo.phone_number %}https://wa.me/977{{ siteinfo.phone_number|cut:' '|cut:'-' }}{% else %}#{% endif %}" target="_blank" rel="noopener" aria-label="WhatsApp"><i class="bi bi-whatsapp"></i></a>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3 offset-lg-1">
+        <h6>Links</h6>
+        <ul class="list-unstyled d-grid gap-3">
+          <li><a href="{% url 'home' %}">Home</a></li>
+          <li><a href="{% url 'page' 'about' %}">About us</a></li>
+          <li><a href="{% url 'page' 'privacy' %}">Private policies</a></li>
+          <li><a href="{% url 'terms' %}">Terms &amp; conditions</a></li>
+          <li><a href="{% url 'page' 'refund-policy' %}">Refund policy</a></li>
+          <li><a href="{% url 'testimonials' %}">Write reviews</a></li>
+          <li><a href="{% url 'find_booking' %}">Find my booking</a></li>
+          <li><a href="{% url 'organizer_apply' %}">Host an event</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h6>Contact us</h6>
+        <ul class="list-unstyled d-grid gap-3 contact">
+          {% if siteinfo.phone_number %}<li><i class="bi bi-telephone-fill"></i>{{ siteinfo.phone_number }}{% if siteinfo.phone_number2 %} · {{ siteinfo.phone_number2 }}{% endif %}</li>{% endif %}
+          {% if siteinfo.email %}<li><i class="bi bi-envelope-fill"></i><a href="mailto:{{ siteinfo.email }}" style="text-transform:none">{{ siteinfo.email }}</a></li>{% endif %}
+          {% if siteinfo.address %}<li><i class="bi bi-geo-alt-fill"></i>{{ siteinfo.address }}</li>{% endif %}
+        </ul>
+      </div>
+    </div>
+    <div class="bottom">© Mero.Tickets . {% now "Y" %} Fusion IT Solutions . All Rights Reserved</div>
+  </div>
+</footer>

@@ -1,0 +1,96 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Sales & income{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container-fluid px-lg-4 section-sm">
+  <a href="{% url 'panel_dashboard' %}" class="back-link"><i class="bi bi-arrow-left"></i> Admin dashboard</a>
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mt-3 mb-3">
+    <div><div class="eyebrow">Super admin</div><h1 class="section-title">Sales &amp; income</h1>
+      <small class="text-muted">Online ticket sales only. Each ticket keeps the commission rate it was sold at.</small></div>
+    <a href="?{% if query %}{{ query }}&amp;{% endif %}export=csv" class="btn btn-sm btn-dark"><i class="bi bi-download"></i> Export CSV</a>
+  </div>
+
+  <form method="get" class="mt-card mt-card-body mb-4 sales-filter">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-2"><label class="form-label small" for="f-from">From</label><input type="date" name="from" id="f-from" value="{{ f.from }}" class="form-control form-control-sm"></div>
+      <div class="col-6 col-md-2"><label class="form-label small" for="f-to">To</label><input type="date" name="to" id="f-to" value="{{ f.to }}" class="form-control form-control-sm"></div>
+      <div class="col-12 col-md-3"><label class="form-label small" for="f-org">Organizer</label>
+        <select name="organizer" id="f-org" class="form-select form-select-sm"><option value="">All organizers</option>
+          {% for o in organizers %}<option value="{{ o.pk }}" {% if f.organizer == o.pk|stringformat:"d" %}selected{% endif %}>{{ o.company_name }}</option>{% endfor %}</select></div>
+      <div class="col-12 col-md-3"><label class="form-label small" for="f-event">Event</label>
+        <select name="event" id="f-event" class="form-select form-select-sm"><option value="">All events</option>
+          {% for e in all_events %}<option value="{{ e.pk }}" {% if f.event == e.pk|stringformat:"d" %}selected{% endif %}>{{ e.name }} ({{ e.date|date:"d M Y" }})</option>{% endfor %}</select></div>
+      <div class="col-12 col-md-2 d-flex gap-2"><button class="btn btn-sm btn-primary flex-fill">Apply</button><a href="{% url 'sales_report' %}" class="btn btn-sm btn-outline-dark">Reset</a></div>
+    </div>
+  </form>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3"><div class="stat-card income-card"><span class="icon"><i class="bi bi-piggy-bank"></i></span><div class="value">{{ summary.income|rs }}</div><div class="label">Our income (commission{% if summary.platform_discount %} − platform-paid discounts{% endif %})</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-cash-stack"></i></span><div class="value">{{ summary.paid|rs }}</div><div class="label">Paid by customers · {{ summary.tickets }} tickets</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-wallet2"></i></span><div class="value">{{ summary.payout|rs }}</div><div class="label">Owed to organizers (payouts)</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-graph-up-arrow"></i></span><div class="value">{{ summary.gross|rs }}</div><div class="label">Gross ticket sales (before discounts)</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-percent"></i></span><div class="value">{{ summary.commission|rs }}</div><div class="label">Commission earned</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-tags"></i></span><div class="value">{{ summary.discount|rs }}</div><div class="label">Coupon discounts · platform {{ summary.platform_discount|rs }} · organizers {{ summary.organizer_discount|rs }}</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-arrow-counterclockwise"></i></span><div class="value">{{ refunded.paid|rs }}</div><div class="label">Refunded · {{ refunded.tickets }} tickets (not counted above)</div></div></div>
+    <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-qr-code"></i></span><div class="value">{{ offline.value|rs }}</div><div class="label">Offline QR value · {{ offline.n }} codes (separate){% if user.is_superuser %} · <a href="{% url 'offline_batches' %}#by-event">by event</a>{% endif %}</div></div></div>
+  </div>
+
+  <h2 class="h5 fw-bold mb-2">By event</h2>
+  <p class="small text-muted mb-3">Commission is set per event by the super admin. Leave the box empty to use the organizer's rate or the platform default ({{ default_rate|floatformat }}%). A new rate applies to <b>new sales only</b>.</p>
+  <div class="mt-card mb-4">
+    <div class="table-responsive">
+      <table class="table table-clean mb-0">
+        <thead><tr><th>Event</th><th>Commission</th><th class="text-end">Tickets</th><th class="text-end">Gross</th><th class="text-end">Discount</th><th class="text-end">Paid</th><th class="text-end">Our income</th><th class="text-end">Organizer payout</th></tr></thead>
+        <tbody>
+        {% for r in event_rows %}
+          <tr>
+            <td><a href="{{ r.event.get_absolute_url }}" target="_blank">{{ r.event.name }}</a><br><small class="text-muted">{{ r.event.organizer.company_name|default:"-" }} · {{ r.event.date|date:"d M Y" }}{% if r.event.status != 'approved' %} · {{ r.event.get_status_display }}{% endif %}</small>
+              <div class="mt-1">{% if r.event.is_completed %}<a href="{% url 'event_settlement' r.event.pk %}" class="tag tag-dark text-decoration-none"><i class="bi bi-lock-fill"></i> Completed</a>
+                {% elif r.event.can_complete %}<a href="{% url 'event_settlement' r.event.pk %}" class="btn btn-sm btn-outline-dark py-0"><i class="bi bi-receipt"></i> Settle</a>
+                {% else %}<a href="{% url 'event_settlement' r.event.pk %}" class="small text-muted">settlement</a>{% endif %}
+                <a href="{% url 'event_report' r.event.pk %}" class="small ms-1" title="Event report"><i class="bi bi-bar-chart-line"></i> report</a></div></td>
+            <td>
+              <form method="post" action="{% url 'event_commission' r.event.pk %}" class="d-flex align-items-center gap-1 rate-form">{% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="number" name="commission" step="0.01" min="0" max="100" value="{% if r.event.commission_percent is not None %}{{ r.event.commission_percent|floatformat:-2 }}{% endif %}" placeholder="{{ r.event.effective_commission|floatformat:-2 }}" class="form-control form-control-sm" aria-label="Commission % for {{ r.event.name }}">
+                <span class="small">%</span><button class="btn btn-sm btn-outline-dark">Save</button>
+              </form>
+              <small class="text-muted">{% if r.event.commission_source == 'event' %}set for this event{% elif r.event.commission_source == 'organizer' %}organizer's rate{% else %}platform default{% endif %}</small>
+            </td>
+            <td class="text-end">{{ r.tickets }}</td>
+            <td class="text-end">{{ r.gross|rs }}</td>
+            <td class="text-end">{{ r.discount|rs }}</td>
+            <td class="text-end">{{ r.paid|rs }}</td>
+            <td class="text-end fw-semibold text-success">{{ r.income|rs }}</td>
+            <td class="text-end">{{ r.payout|rs }}</td>
+          </tr>
+        {% empty %}<tr><td colspan="8" class="text-center text-muted py-4">No events match these filters.</td></tr>{% endfor %}
+        {% if event_rows %}
+          <tr class="fw-bold"><td>Total</td><td></td><td class="text-end">{{ summary.tickets }}</td><td class="text-end">{{ summary.gross|rs }}</td><td class="text-end">{{ summary.discount|rs }}</td><td class="text-end">{{ summary.paid|rs }}</td><td class="text-end text-success">{{ summary.income|rs }}</td><td class="text-end">{{ summary.payout|rs }}</td></tr>
+        {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-xl-7">
+      <h2 class="h5 fw-bold mb-3">By organizer</h2>
+      <div class="mt-card"><div class="table-responsive"><table class="table table-clean mb-0">
+        <thead><tr><th>Organizer</th><th class="text-end">Tickets</th><th class="text-end">Paid</th><th class="text-end">Our income</th><th class="text-end">Payout owed</th></tr></thead>
+        <tbody>{% for r in org_rows %}<tr><td>{{ r.ticket_type__event__organizer__company_name|default:"(no organizer)" }}</td><td class="text-end">{{ r.tickets }}</td><td class="text-end">{{ r.paid|rs }}</td><td class="text-end fw-semibold text-success">{{ r.income|rs }}</td><td class="text-end">{{ r.payout|rs }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="text-center text-muted py-4">No sales.</td></tr>{% endfor %}</tbody>
+      </table></div></div>
+    </div>
+    <div class="col-xl-5">
+      <h2 class="h5 fw-bold mb-3">By month</h2>
+      <div class="mt-card"><div class="table-responsive"><table class="table table-clean mb-0">
+        <thead><tr><th>Month</th><th class="text-end">Paid</th><th class="text-end">Our income</th></tr></thead>
+        <tbody>{% for r in month_rows %}<tr><td>{{ r.month|date:"F Y" }}</td><td class="text-end">{{ r.paid|rs }}</td><td class="text-end fw-semibold text-success">{{ r.income|rs }}</td></tr>
+        {% empty %}<tr><td colspan="3" class="text-center text-muted py-4">No sales.</td></tr>{% endfor %}</tbody>
+      </table></div></div>
+    </div>
+  </div>
+</section>
+{% endblock %}

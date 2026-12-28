@@ -1,0 +1,69 @@
+{% load mt_tags %}
+{# Offline QR tickets per event (bold row) and per ticket type (indented rows). #}
+{# Context: offline_events, offline_totals, show_organizer (bool) #}
+<div class="mt-card">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Event / ticket type</th>
+          <th class="text-end">Batches</th>
+          <th class="text-end" title="QR codes generated, including voided">Generated</th>
+          <th class="text-end" title="Cancelled by voiding a batch - not counted in value">Voided</th>
+          <th class="text-end">Active</th>
+          <th class="text-end" title="Admitted at the gate">Scanned</th>
+          <th class="text-end" title="Not scanned yet. After the event these can no longer be used: shown as expired">Unused / expired</th>
+          <th class="text-end">Value</th>
+          <th class="text-end" title="Value of tickets already scanned at the gate">Scanned value</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for e in offline_events %}
+        <tr class="table-light">
+          <td><strong>{{ e.name }}</strong>
+            {% if e.completed %}<span class="tag tag-dark ms-1">Completed</span>{% elif e.ended %}<span class="tag tag-muted ms-1">Ended</span>{% endif %}
+            <br><small class="text-muted">{{ e.date|date:"d M Y" }}{% if show_organizer %} · {{ e.organizer }}{% endif %}</small></td>
+          <td class="text-end">{{ e.batches }}</td>
+          <td class="text-end">{{ e.generated }}</td>
+          <td class="text-end">{% if e.voided %}<span class="text-danger">{{ e.voided }}</span>{% else %}0{% endif %}</td>
+          <td class="text-end fw-semibold">{{ e.active }}</td>
+          <td class="text-end">{{ e.scanned }}</td>
+          <td class="text-end">{% if e.ended and e.unused %}<span class="text-muted" title="Event over - can no longer be scanned">{{ e.unused }} expired</span>{% else %}{{ e.unused }}{% endif %}</td>
+          <td class="text-end fw-semibold">{{ e.value|rs }}</td>
+          <td class="text-end">{{ e.scanned_value|rs }}</td>
+        </tr>
+        {% for t in e.types %}
+        <tr class="small">
+          <td class="ps-4 text-muted"><i class="bi bi-arrow-return-right me-1"></i>{{ t.name }}</td>
+          <td></td>
+          <td class="text-end">{{ t.generated }}</td>
+          <td class="text-end">{{ t.voided }}</td>
+          <td class="text-end">{{ t.active }}</td>
+          <td class="text-end">{{ t.scanned }}</td>
+          <td class="text-end">{% if e.ended and t.unused %}{{ t.unused }} expired{% else %}{{ t.unused }}{% endif %}</td>
+          <td class="text-end">{{ t.value|rs }}</td>
+          <td class="text-end">{{ t.scanned_value|rs }}</td>
+        </tr>
+        {% endfor %}
+      {% empty %}
+        <tr><td colspan="9" class="text-center text-muted py-4">No offline QR tickets yet.</td></tr>
+      {% endfor %}
+      </tbody>
+      {% if offline_events|length > 1 %}
+      <tfoot>
+        <tr class="fw-bold">
+          <td>All events</td>
+          <td class="text-end">{{ offline_totals.batches }}</td>
+          <td class="text-end">{{ offline_totals.generated }}</td>
+          <td class="text-end">{{ offline_totals.voided }}</td>
+          <td class="text-end">{{ offline_totals.active }}</td>
+          <td class="text-end">{{ offline_totals.scanned }}</td>
+          <td class="text-end">{{ offline_totals.unused }}{% if offline_totals.expired %}<br><small class="text-muted fw-normal">{{ offline_totals.expired }} expired</small>{% endif %}</td>
+          <td class="text-end">{{ offline_totals.value|rs }}</td>
+          <td class="text-end">{{ offline_totals.scanned_value|rs }}</td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>

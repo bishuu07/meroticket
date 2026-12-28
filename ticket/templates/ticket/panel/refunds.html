@@ -1,0 +1,102 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Refunds{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:1200px">
+  <a href="{% url 'panel_dashboard' %}" class="back-link"><i class="bi bi-arrow-left"></i> Admin dashboard</a>
+  <div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mt-3 mb-3">
+    <div>
+      <div class="eyebrow">Admin</div>
+      <h1 class="section-title mb-0">Refunds</h1>
+      <small class="text-muted">One refund per event. Money is paid back outside Khalti/Fonepay (bank, wallet or cash):
+        approve &rarr; send the money &rarr; mark as paid with the reference.</small>
+    </div>
+    <form method="get" class="d-flex gap-2 flex-wrap">
+      <select name="event" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Event">
+        <option value="">All events</option>
+        {% for p in per_event %}<option value="{{ p.event.pk }}"{% if event_filter == p.event.pk|stringformat:"d" %} selected{% endif %}>{{ p.event.name }}</option>{% endfor %}
+      </select>
+      <select name="status" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Status">
+        <option value="">All statuses</option>
+        {% for v, label in statuses %}<option value="{{ v }}"{% if status == v %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button name="export" value="csv" class="btn btn-sm btn-outline-dark text-nowrap"><i class="bi bi-filetype-csv"></i> CSV</button>
+    </form>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Pending decision</div><div class="value">{{ totals.pending.n }}</div><div class="small text-muted">{{ totals.pending.amount|rs }} requested</div></div></div>
+    <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Approved &ndash; to pay</div><div class="value text-danger">{{ totals.owed.amount|rs }}</div><div class="small text-muted">{{ totals.owed.n }} refund{{ totals.owed.n|pluralize }}</div></div></div>
+    <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Paid out</div><div class="value text-success">{{ totals.paid.amount|rs }}</div><div class="small text-muted">{{ totals.paid.n }} refund{{ totals.paid.n|pluralize }}</div></div></div>
+    <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Rejected</div><div class="value">{{ totals.rejected.n }}</div></div></div>
+  </div>
+
+  {% if per_event %}
+  <h2 class="h6 fw-bold mb-2">By event</h2>
+  <div class="mt-card mb-4"><div class="table-responsive">
+    <table class="table table-clean table-sm mb-0">
+      <thead><tr><th>Event</th><th class="text-end">Pending</th><th class="text-end">Approved &ndash; to pay</th><th class="text-end">Paid out</th><th class="text-end">Rejected</th></tr></thead>
+      <tbody>{% for p in per_event %}
+        <tr><td><a href="?event={{ p.event.pk }}">{{ p.event.name }}</a> <small class="text-muted">· {{ p.event.date|date:"d M Y" }}</small>
+              {% if p.event.is_completed %}<span class="tag tag-dark ms-1">Settled</span>{% endif %}</td>
+          <td class="text-end">{{ p.pending.n }} <small class="text-muted">({{ p.pending.amount|rs }})</small></td>
+          <td class="text-end {% if p.owed.n %}text-danger fw-semibold{% endif %}">{{ p.owed.amount|rs }} <small class="text-muted">({{ p.owed.n }})</small></td>
+          <td class="text-end">{{ p.paid.amount|rs }} <small class="text-muted">({{ p.paid.n }})</small></td>
+          <td class="text-end">{{ p.rejected.n }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div></div>
+  {% endif %}
+
+  <h2 class="h6 fw-bold mb-2">Requests</h2>
+  {% for r in rows %}
+  <div class="mt-card mt-card-body mb-2">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+      <div>
+        <strong>#{{ r.pk }} · {{ r.event.name|default:"(whole order)" }}</strong>
+        <span class="tag ms-1 {% if r.status == 'paid' %}tag-success{% elif r.status == 'rejected' %}tag-danger{% elif r.status == 'approved' %}tag-dark{% endif %}">{{ r.get_status_display }}</span>
+        <div class="small text-muted">{{ r.order.name }} · {{ r.order.phone }} · <a href="{{ r.order.get_absolute_url }}" target="_blank">{{ r.order.purchase_order_id }}</a>
+          · {{ r.tickets_count }} ticket{{ r.tickets_count|pluralize }} · requested {{ r.requested_at|date:"d M Y" }}</div>
+        <div class="small mt-1">&ldquo;{{ r.reason|truncatechars:200 }}&rdquo;</div>
+      </div>
+      <div class="text-end small">
+        <div>Requested <strong>{{ r.amount|rs }}</strong></div>
+        {% if r.approved_amount is not None %}<div>Approved <strong>{{ r.approved_amount|rs }}</strong></div>{% endif %}
+        {% if r.status == 'paid' %}<div class="text-success">Paid {{ r.paid_amount|rs }} · {{ r.paid_at|date:"d M Y" }}<br>{{ r.get_paid_method_display }}{% if r.paid_reference %} · ref. {{ r.paid_reference }}{% endif %}{% if r.paid_by %} · by {{ r.paid_by.username }}{% endif %}</div>{% endif %}
+      </div>
+    </div>
+    <div class="small bg-light rounded px-2 py-1 mt-2"><i class="bi bi-wallet2 me-1"></i> Pay to: <strong>{{ r.get_payout_method_display|default:"not given" }}</strong>
+      {% if r.account_name %} · {{ r.account_name }}{% endif %}{% if r.account_number %} · <code>{{ r.account_number }}</code>{% endif %}{% if r.bank_name %} · {{ r.bank_name }}{% endif %}</div>
+    {% if r.admin_note %}<div class="small text-muted mt-1">Note: {{ r.admin_note }}</div>{% endif %}
+
+    {% if r.status == 'pending' %}
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      <form method="post" class="d-flex gap-1 align-items-center" data-confirm="Approve refund #{{ r.pk }}? The tickets for this event are cancelled and their seats go back on sale.">
+        {% csrf_token %}<input type="hidden" name="refund" value="{{ r.pk }}"><input type="hidden" name="action" value="approve">
+        <span class="small">Rs</span><input type="number" name="amount" step="0.01" min="0" max="{{ r.amount|stringformat:'s' }}" value="{{ r.amount|stringformat:'s' }}" class="form-control form-control-sm" style="width:110px" aria-label="Approved amount">
+        <input name="note" class="form-control form-control-sm" placeholder="note (e.g. Rs 50 fee kept)" style="max-width:200px">
+        <button class="btn btn-sm btn-dark">Approve</button>
+      </form>
+      <form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="refund" value="{{ r.pk }}"><input type="hidden" name="action" value="reject">
+        <input name="note" class="form-control form-control-sm" placeholder="reason" style="max-width:180px">
+        <button class="btn btn-sm btn-outline-danger">Reject</button>
+      </form>
+    </div>
+    {% elif r.status == 'approved' %}
+    <form method="post" class="d-flex flex-wrap gap-1 align-items-center mt-2" data-confirm="Mark refund #{{ r.pk }} as paid? Only do this after the money was sent.">
+      {% csrf_token %}<input type="hidden" name="refund" value="{{ r.pk }}"><input type="hidden" name="action" value="paid">
+      <span class="small">Paid Rs</span><input type="number" name="amount" step="0.01" min="0" value="{{ r.approved_amount|stringformat:'s' }}" class="form-control form-control-sm" style="width:110px" aria-label="Paid amount">
+      <select name="method" class="form-select form-select-sm" style="max-width:160px" aria-label="Paid by">
+        {% for v, label in payout_choices %}<option value="{{ v }}"{% if v == r.payout_method %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <input name="reference" class="form-control form-control-sm" placeholder="transfer reference" style="max-width:200px" required>
+      <button class="btn btn-sm btn-success"><i class="bi bi-check2"></i> Mark as paid</button>
+    </form>
+    {% endif %}
+  </div>
+  {% empty %}
+  <div class="mt-card mt-card-body text-center text-muted">No refund requests{% if status or event_filter %} match these filters{% endif %}.</div>
+  {% endfor %}
+</section>
+{% endblock %}

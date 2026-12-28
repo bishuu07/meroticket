@@ -1,0 +1,37 @@
+{% extends "ticket/organizer/_base.html" %}
+{% load mt_tags %}
+{% block title %}Attendees – {{ event.name }}{% endblock %}
+{% block org_content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h1 class="section-title">Attendees</h1>
+    <small class="text-muted">{{ event.name }} · {{ tickets.count }} ticket{{ tickets.count|pluralize }} · {{ checked_in }} checked in</small>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'organizer_event_notify' event.pk %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-megaphone"></i> Notify</a>
+    <a href="?{% qs export='csv' %}" class="btn btn-sm btn-dark"><i class="bi bi-download"></i> Export CSV</a>
+  </div>
+</div>
+<form method="get" class="mb-3" style="max-width:360px">
+  <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search name, phone, email, ticket no.">
+</form>
+<div class="mt-card">
+  <div class="table-responsive">
+    <table class="table table-clean mb-0">
+      <thead><tr><th>Ticket</th><th>Name</th><th>Contact</th><th>Type</th><th>Price</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for t in tickets %}
+        <tr>
+          <td class="small">{{ t.display_number }}</td>
+          <td>{% if t.is_offline %}<span class="tag tag-muted">Offline QR</span>{% else %}{{ t.purchaser_name }}{% endif %}</td>
+          <td class="small">{% if t.is_offline %}<span class="text-muted">Printed ticket</span>{% else %}{{ t.purchaser_phone }}<br><span class="text-muted">{{ t.purchaser_email }}</span>{% endif %}</td>
+          <td>{{ t.ticket_type.name }}</td>
+          <td>{{ t.effective_price|rs }}</td>
+          <td>{% if t.status == 'USED' %}<span class="tag tag-success">Checked in</span><br><small class="text-muted">{{ t.used_time|date:"d M h:i A" }}</small>{% elif t.status == 'CANCELLED' %}<span class="tag tag-danger">Cancelled</span>{% else %}<span class="tag">Not arrived</span>{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="6" class="text-center text-muted py-4">No attendees yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

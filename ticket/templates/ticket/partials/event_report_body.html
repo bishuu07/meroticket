@@ -1,0 +1,112 @@
+{% load mt_tags %}
+{# End-of-event report. Context: event, r (services.event_report) #}
+{% with s=r.s %}
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Valid tickets</div><div class="value">{{ s.attendance.valid }}</div>
+    <div class="small text-muted">{{ s.online.tickets }} online · {{ s.offline.active }} offline</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Admitted at the gate</div><div class="value">{{ s.attendance.admitted }}</div>
+    <div class="small text-muted">{{ s.online.checked_in }} online · {{ s.offline.scanned }} offline</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Attendance rate</div><div class="value">{{ s.attendance.rate }}%</div>
+    <div class="small text-muted">{{ s.attendance.no_show }} no-show{{ s.attendance.no_show|pluralize }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="stat-card"><div class="label">Rating</div>
+    <div class="value">{% if r.reviews.avg %}{{ r.reviews.avg }} <small class="fs-6">/ 5</small>{% else %}&ndash;{% endif %}</div>
+    <div class="small text-muted">{{ r.reviews.n }} review{{ r.reviews.n|pluralize }}</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-12 col-xl-7">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-1"><i class="bi bi-clock-history me-1 text-accent"></i> Check-in timeline</h6>
+      {% if r.timeline.labels %}
+        <p class="small text-muted mb-2">First entry {{ r.timeline.first }} · last entry {{ r.timeline.last }} ·
+          busiest: <strong>{{ r.timeline.peak.label }}</strong> ({{ r.timeline.peak.count }} entries per {% if r.timeline.bucket == 1440 %}day{% else %}{{ r.timeline.bucket }} min{% endif %})</p>
+        <canvas id="checkinChart" height="140"></canvas>
+      {% else %}<p class="small text-muted mb-0">No one has been scanned in yet.</p>{% endif %}
+    </div>
+  </div>
+  <div class="col-12 col-xl-5">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-1"><i class="bi bi-graph-up me-1 text-accent"></i> Tickets issued per day</h6>
+      {% if r.sales.labels %}
+        <p class="small text-muted mb-2">First sale {{ r.sales.first_sale }}{% if r.sales.days_before_first %} ({{ r.sales.days_before_first }} days before the event){% endif %} ·
+          best day {{ r.sales.best.label }} ({{ r.sales.best.count }})</p>
+        <canvas id="salesDayChart" height="190"></canvas>
+      {% else %}<p class="small text-muted mb-0">No tickets issued.</p>{% endif %}
+    </div>
+  </div>
+</div>
+
+<h6 class="fw-bold mb-2">Sales vs attendance by ticket type</h6>
+<div class="mt-card mb-3">
+  <div class="table-responsive">
+    <table class="table table-clean table-sm mb-0 align-middle">
+      <thead><tr><th>Ticket type</th><th class="text-end">Online sold</th><th class="text-end">Offline issued</th><th class="text-end">Valid</th>
+        <th class="text-end">Admitted</th><th class="text-end">No-show</th><th style="min-width:160px">Attendance</th></tr></thead>
+      <tbody>
+      {% for t in r.types %}
+        <tr><td>{{ t.name }}</td><td class="text-end">{{ t.online }}</td><td class="text-end">{{ t.offline }}</td><td class="text-end">{{ t.valid }}</td>
+          <td class="text-end">{{ t.admitted }}</td><td class="text-end">{{ t.no_show }}</td>
+          <td><div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="height:8px"><div class="progress-bar bg-warning" style="width:{{ t.rate }}%"></div></div><small>{{ t.rate }}%</small></div></td></tr>
+      {% empty %}<tr><td colspan="7" class="text-center text-muted py-3">No ticket types.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-12 col-lg-6">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-credit-card me-1 text-accent"></i> Online payments</h6>
+      <table class="table table-sm mb-3">
+        <thead><tr><th>Method</th><th class="text-end">Tickets</th><th class="text-end">Paid</th></tr></thead>
+        <tbody>{% for m in r.methods %}<tr><td>{{ m.method }}</td><td class="text-end">{{ m.tickets }}</td><td class="text-end">{{ m.paid|rs }}</td></tr>
+        {% empty %}<tr><td colspan="3" class="text-muted small">No online sales.</td></tr>{% endfor %}</tbody>
+      </table>
+      <h6 class="fw-bold mb-2 small">Coupons used</h6>
+      <table class="table table-sm mb-0">
+        <tbody>{% for c in r.coupons %}<tr><td><code>{{ c.code }}</code></td><td class="text-end">{{ c.tickets }} ticket{{ c.tickets|pluralize }}</td><td class="text-end">&minus;{{ c.discount|rs }}</td></tr>
+        {% empty %}<tr><td class="text-muted small">No coupons used.</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="mt-card mt-card-body h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-person-badge me-1 text-accent"></i> Gate scanning</h6>
+      <table class="table table-sm mb-3">
+        <thead><tr><th>Scanned by</th><th class="text-end" title="Admitted">Admitted</th><th class="text-end" title="Same ticket scanned again">Repeat</th><th class="text-end" title="Expired, cancelled, too early, not paid">Refused</th></tr></thead>
+        <tbody>{% for g in r.gate %}<tr><td>{{ g.staff }}</td><td class="text-end">{{ g.valid }}</td><td class="text-end">{{ g.repeat }}</td><td class="text-end">{{ g.rejected }}</td></tr>
+        {% empty %}<tr><td colspan="4" class="text-muted small">No scans recorded.</td></tr>{% endfor %}</tbody>
+        {% if r.gate|length > 1 %}<tfoot><tr class="fw-bold"><td>Total</td><td class="text-end">{{ r.gate_totals.valid }}</td><td class="text-end">{{ r.gate_totals.repeat }}</td><td class="text-end">{{ r.gate_totals.rejected }}</td></tr></tfoot>{% endif %}
+      </table>
+      <h6 class="fw-bold mb-2 small">Reviews</h6>
+      {% if r.reviews.n %}
+        {% for d in r.reviews.dist %}
+        <div class="d-flex align-items-center gap-2 small mb-1"><span style="width:28px">{{ d.stars }}★</span>
+          <div class="progress flex-grow-1" style="height:6px"><div class="progress-bar bg-warning" style="width:{{ d.pct }}%"></div></div><span style="width:28px" class="text-end">{{ d.n }}</span></div>
+        {% endfor %}
+      {% else %}<p class="small text-muted mb-0">No reviews yet.</p>{% endif %}
+    </div>
+  </div>
+</div>
+<p class="small text-muted">Report calculated on {{ s.computed_label }}.</p>
+{% endwith %}
+
+{{ r.timeline|json_script:"checkin-data" }}
+{{ r.sales|json_script:"salesday-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  if (typeof Chart === "undefined") return;
+  const t = JSON.parse(document.getElementById("checkin-data").textContent);
+  const el = document.getElementById("checkinChart");
+  if (el && t.labels.length) new Chart(el, {type: "bar",
+    data: {labels: t.labels, datasets: [{label: "Entries", data: t.counts, backgroundColor: "#f5b400"}]},
+    options: {plugins: {legend: {display: false}}, scales: {y: {beginAtZero: true, ticks: {precision: 0}}}}});
+  const s = JSON.parse(document.getElementById("salesday-data").textContent);
+  const el2 = document.getElementById("salesDayChart");
+  if (el2 && s.labels.length) new Chart(el2, {type: "bar",
+    data: {labels: s.labels, datasets: [{label: "Online", data: s.online, backgroundColor: "#111827"},
+                                        {label: "Offline", data: s.offline, backgroundColor: "#f5b400"}]},
+    options: {scales: {x: {stacked: true}, y: {stacked: true, beginAtZero: true, ticks: {precision: 0}}}}});
+})();
+</script>

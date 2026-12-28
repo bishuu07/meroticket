@@ -1,0 +1,22 @@
+{% load widget_tweaks %}
+<div class="tt-edit border rounded-3 p-3 mb-3 bg-white">
+  {{ f.id }}
+  {% if f.non_field_errors %}<div class="alert alert-danger small py-2">{{ f.non_field_errors }}</div>{% endif %}
+  <div class="row g-2">
+    <div class="col-md-3"><label class="form-label small">Name</label>{% render_field f.name class="form-control form-control-sm" placeholder="VIP" %}{{ f.name.errors }}</div>
+    <div class="col-md-2 tt-price-col"><label class="form-label small">Price (Rs)</label>{% render_field f.price class="form-control form-control-sm" %}{{ f.price.errors }}</div>
+    <div class="col-md-2"><label class="form-label small">Seats available</label>{% render_field f.limit class="form-control form-control-sm" %}{{ f.limit.errors }}</div>
+    <div class="col-md-2"><label class="form-label small">Max / order</label>{% render_field f.max_per_order class="form-control form-control-sm" %}{{ f.max_per_order.errors }}</div>
+    <div class="col-md-3"><label class="form-label small">Description</label>{% render_field f.description class="form-control form-control-sm" placeholder="Front row, free drink…" %}</div>
+    <div class="col-md-3"><label class="form-label small">Entry valid from <span class="tt-hint">(empty = event start)</span></label>{% render_field f.valid_from class="form-control form-control-sm" %}{{ f.valid_from.errors }}</div>
+    <div class="col-md-3"><label class="form-label small">Entry valid until <span class="tt-hint">(empty = event end)</span></label>{% render_field f.valid_until class="form-control form-control-sm" %}{{ f.valid_until.errors }}</div>
+    <div class="col-md-2 tt-price-col"><label class="form-label small">Early-bird price</label>{% render_field f.early_bird_price class="form-control form-control-sm" %}{{ f.early_bird_price.errors }}</div>
+    <div class="col-md-2 tt-price-col"><label class="form-label small">Early-bird until</label>{% render_field f.early_bird_until class="form-control form-control-sm" %}{{ f.early_bird_until.errors }}</div>
+    <div class="col-md-4 tt-phase-note"><div class="small"><i class="bi bi-info-circle me-1"></i>Prices for this ticket are set in the <b>Price phases</b> table below.</div></div>
+    <div class="col-md-2 d-flex align-items-end gap-3 pb-1">
+      <div class="form-check">{% render_field f.active class="form-check-input" %}<label class="form-check-label small" for="{{ f.active.id_for_label }}">On sale</label></div>
+      {% if f.instance.pk %}<div class="form-check">{% render_field f.DELETE class="form-check-input" %}<label class="form-check-label small text-danger" for="{{ f.DELETE.id_for_label }}">Delete</label></div>{% endif %}
+    </div>
+    {% if f.instance.pk %}<div class="col-12"><small class="text-muted">Sold so far: {{ f.instance.sold }}</small></div>{% endif %}
+  </div>
+</div>

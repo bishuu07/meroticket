@@ -1,0 +1,42 @@
+{% extends "ticket/base.html" %}
+{% block content %}
+<section class="container section-sm dash-section">
+  <div class="dash-shell">
+    <aside>
+      <div class="mt-card mt-card-body text-center mb-3 d-none d-lg-block">
+        {% if user.profile.avatar %}<img src="{{ user.profile.avatar.url }}" class="avatar avatar-lg object-cover" alt="">
+        {% else %}<span class="avatar avatar-lg">{{ user.first_name|default:user.username|first|upper }}</span>{% endif %}
+        <div class="fw-semibold mt-2">{{ user.get_full_name|default:user.username }}</div>
+        <small class="text-muted">{{ user.email }}</small>
+      </div>
+      <nav class="side-nav">
+        <a href="{% url 'profile' %}" class="{% if tab == 'profile' %}active{% endif %}"><i class="bi bi-person"></i> Personal info</a>
+        <a href="{% url 'bookings' %}" class="{% if tab == 'bookings' %}active{% endif %}"><i class="bi bi-ticket-perforated"></i> My bookings</a>
+        <a href="{% url 'my_tickets' %}" class="{% if tab == 'my_tickets' %}active{% endif %}"><i class="bi bi-gift"></i> Tickets sent to me</a>
+        <a href="{% url 'wishlist' %}" class="{% if tab == 'wishlist' %}active{% endif %}"><i class="bi bi-heart"></i> Wishlist</a>
+        <a href="{% url 'cart' %}"><i class="bi bi-bag"></i> Cart {% if cart_count %}<span class="count">{{ cart_count }}</span>{% endif %}</a>
+        <a href="{% url 'notifications' %}" class="{% if tab == 'notifications' %}active{% endif %}"><i class="bi bi-bell"></i> Notifications {% if unread_notifications %}<span class="count">{{ unread_notifications }}</span>{% endif %}</a>
+        <a href="{% url 'account_settings' %}" class="{% if tab == 'settings' %}active{% endif %}"><i class="bi bi-gear"></i> Settings</a>
+        <a href="{% url 'logout' %}" class="text-danger"><i class="bi bi-box-arrow-right"></i> Log out</a>
+      </nav>
+    </aside>
+    <div>
+      {% if user.email and not user.profile.email_verified %}
+      <div class="alert alert-warning verify-banner d-flex flex-wrap align-items-center gap-2 mb-3">
+        <i class="bi bi-envelope-exclamation"></i>
+        {# Full text on larger screens, one short line on phones #}
+        <span class="me-auto d-none d-sm-inline">Please confirm <strong>{{ user.email }}</strong> using the link we emailed you.
+          Tickets you booked as a guest with this email will appear here after that.</span>
+        <span class="me-auto d-sm-none">Confirm your email to see guest bookings.</span>
+        <form method="post" action="{% url 'resend_verification' %}" class="m-0">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn btn-sm btn-dark">Resend<span class="d-none d-sm-inline"> confirmation email</span></button>
+        </form>
+      </div>
+      {% endif %}
+      {% block account_content %}{% endblock %}
+    </div>
+  </div>
+</section>
+{% endblock %}

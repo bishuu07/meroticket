@@ -1,0 +1,66 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Settlement · {{ event.name }}{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:1100px">
+  <a href="{% url 'sales_report' %}" class="back-link d-print-none"><i class="bi bi-arrow-left"></i> Sales &amp; income</a>
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mt-3 mb-3">
+    <div>
+      <div class="eyebrow">Event settlement</div>
+      <h1 class="section-title mb-0">{{ event.name }}</h1>
+      <small class="text-muted">{{ event.organizer.company_name|default:"No organizer" }} · {{ event.date|date:"D, d M Y h:i A" }}{% if event.status != 'approved' %} · {{ event.get_status_display }}{% endif %}</small>
+    </div>
+    <div class="d-flex gap-2 d-print-none">
+      <a href="{% url 'event_report' event.pk %}" class="btn btn-sm btn-dark"><i class="bi bi-bar-chart-line me-1"></i> Event report</a>
+      <button type="button" class="btn btn-sm btn-outline-dark" onclick="window.print()"><i class="bi bi-printer me-1"></i> Print</button>
+    </div>
+  </div>
+
+  {% include "ticket/partials/settlement_body.html" with show_income=1 %}
+
+  <div class="d-print-none">
+  {% if event.can_complete %}
+    <div class="mt-card mt-card-body">
+      <h6 class="fw-bold mb-1"><i class="bi bi-check2-square me-1 text-accent"></i> Complete &amp; settle</h6>
+      {% if s.refunds.pending.n or s.refunds.owed.n %}
+      <div class="alert alert-warning small py-2">This event has open refunds ({{ s.refunds.pending.n }} pending, {{ s.refunds.owed.n }} approved but not paid).
+        <a href="{% url 'panel_refunds' %}?event={{ event.pk }}">Decide and pay them</a> before completing, so the settlement matches.</div>
+      {% endif %}
+      <p class="small text-muted mb-3">Locks these numbers as the final settlement, records the payout and notifies the organizer by email.
+        After this the organizer can no longer edit the event, and batches can't be voided or refunds approved until you reopen it.</p>
+      <form method="post" class="row g-2 align-items-end">
+        {% csrf_token %}<input type="hidden" name="action" value="complete">
+        <div class="col-12 col-md-4"><label class="form-label small" for="payout_reference">Payout reference</label>
+          <input type="text" name="payout_reference" id="payout_reference" maxlength="120" class="form-control" placeholder="e.g. bank transfer ref"></div>
+        <div class="col-12 col-md-6"><label class="form-label small" for="note">Note (optional, visible to the organizer)</label>
+          <input type="text" name="note" id="note" class="form-control" placeholder="e.g. Paid by cheque on 2 Jan"></div>
+        <div class="col-12 col-md-2 d-grid"><button class="btn btn-primary" data-confirm="Complete {{ event.name }}? The numbers will be locked and the organizer notified."><i class="bi bi-lock me-1"></i> Complete</button></div>
+      </form>
+    </div>
+  {% elif event.is_completed %}
+    <div class="mt-card mt-card-body mb-3">
+      <h6 class="fw-bold mb-1"><i class="bi bi-hdd me-1 text-accent"></i> Stored files</h6>
+      {% if event.files_cleaned_at %}
+        <p class="small text-muted mb-0">Stored files were deleted on {{ event.files_cleaned_at|date:"d M Y" }}. Numbers, tickets and scans are kept;
+          customers can still download their tickets.</p>
+      {% elif files.files %}
+        <p class="small text-muted mb-2">{{ files.qr }} QR image{{ files.qr|pluralize }}, {{ files.receipts }} receipt PDF{{ files.receipts|pluralize }}
+          and {{ files.designs }} ticket design{{ files.designs|pluralize }} use <strong>{{ files.bytes|filesizeformat }}</strong>.
+          They are not needed after settlement: customer ticket PDFs are generated fresh on download. Deleting them keeps every number.</p>
+        <form method="post" data-confirm="Delete {{ files.files }} stored files of {{ event.name }}? This cannot be undone (numbers are kept).">
+          {% csrf_token %}<input type="hidden" name="action" value="cleanup">
+          <button class="btn btn-sm btn-outline-dark"><i class="bi bi-trash me-1"></i> Delete stored files ({{ files.bytes|filesizeformat }})</button>
+        </form>
+      {% else %}
+        <p class="small text-muted mb-0">No stored files to clean up.</p>
+      {% endif %}
+    </div>
+    <form method="post" class="text-end" data-confirm="Reopen {{ event.name }}? The locked numbers are cleared and become live again until you complete it again.">
+      {% csrf_token %}<input type="hidden" name="action" value="reopen">
+      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-unlock me-1"></i> Reopen settlement</button>
+    </form>
+  {% endif %}
+  </div>
+</section>
+{% endblock %}

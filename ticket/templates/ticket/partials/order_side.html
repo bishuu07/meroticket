@@ -1,0 +1,30 @@
+{% load mt_tags %}
+  {% if banner_event %}
+  <div class="event-banner-sm mb-4">
+    {% if banner_event.image %}<img src="{{ banner_event.image.url }}" alt="">{% endif %}
+    <div class="cap">
+      <div class="t">{{ banner_event.name }}</div>
+      <div class="mt-2"><span class="chip-y" style="font-size:.7rem">{{ banner_event.date|date:"F d, Y" }}</span></div>
+      <div class="mt-2 d-flex gap-2 justify-content-end flex-wrap">
+        <span class="chip-y">Doors : {{ banner_event.date|date:"g:i A" }}</span>
+        <span class="chip-y"><i class="bi bi-geo-alt-fill"></i> {{ banner_event.city|default:banner_event.location|default:"TBA"|truncatechars:22 }}</span>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <h5 class="fw-semibold text-uppercase mb-2">Order summary</h5>
+  {% for tt, qty, price, line_total in lines %}
+  <div class="os-line">
+    <div>
+      <div class="text-uppercase"><span class="dot" style="background:{% cycle '#1db19c' '#5b7bd5' '#f28c28' '#9b4dca' %}"></span>{{ tt.name }}</div>
+      <small class="text-muted ms-3">{{ tt.description|default:tt.event.name|truncatechars:40 }}</small>
+    </div>
+    <div class="text-end">{{ qty }} x {{ price|rs }}<br>{{ line_total|rs }}</div>
+  </div>
+  {% endfor %}
+  <hr style="border-color:var(--mt-line);opacity:1">
+  <div class="d-flex justify-content-between small mb-2"><span>Sub-Total</span><span>{{ subtotal|rs }}</span></div>
+  {% if discount %}<div class="d-flex justify-content-between small mb-2 text-accent"><span>Discount{% if coupon %} ({{ coupon.code }}){% endif %}</span><span>− {{ discount|rs }}</span></div>{% endif %}
+  <div class="d-flex justify-content-between small mb-2"><span>Service- fee</span><span>-</span></div>
+  <hr style="border-color:var(--mt-line);opacity:1">
+  <div class="total-line mb-4"><span>Total amount</span><span>{{ total|rs }}</span></div>

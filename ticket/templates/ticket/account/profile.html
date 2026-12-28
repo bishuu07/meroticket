@@ -1,0 +1,39 @@
+{% extends "ticket/account/_base.html" %}
+{% block title %}My profile{% endblock %}
+{% block account_content %}
+<h1 class="section-title mb-3">Personal info</h1>
+<div class="row g-3 mb-4">
+  <div class="col-4"><a href="{% url 'bookings' %}" class="stat-card d-block text-dark"><span class="icon"><i class="bi bi-receipt"></i></span><div class="value">{{ stats.bookings }}</div><div class="label">Bookings</div></a></div>
+  <div class="col-4"><a href="{% url 'bookings' %}" class="stat-card d-block text-dark"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><div class="value">{{ stats.tickets }}</div><div class="label">Tickets</div></a></div>
+  <div class="col-4"><a href="{% url 'wishlist' %}" class="stat-card d-block text-dark"><span class="icon"><i class="bi bi-heart"></i></span><div class="value">{{ stats.wishlist }}</div><div class="label">Wishlist</div></a></div>
+</div>
+<div class="mt-card mt-card-body">
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    <div class="row g-3">
+      <div class="col-sm-6">{% include "auth/_field.html" with field=form.first_name wrap="" %}</div>
+      <div class="col-sm-6">{% include "auth/_field.html" with field=form.last_name wrap="" %}</div>
+      <div class="col-sm-6">{% include "auth/_field.html" with field=form.email wrap="" %}</div>
+      <div class="col-sm-6">{% include "auth/_field.html" with field=form.phone placeholder="98XXXXXXXX" wrap="" %}</div>
+      <div class="col-12">
+        <label class="form-label" for="id_avatar">Profile photo</label>
+        <input type="file" name="avatar" id="id_avatar" accept="image/*" class="form-control">
+        {{ form.avatar.errors }}
+      </div>
+      <div class="col-12">
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" role="switch" name="email_notifications" id="id_email_notifications" {% if form.email_notifications.value %}checked{% endif %}>
+          <label class="form-check-label" for="id_email_notifications">Email me booking updates and event reminders</label>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-dark mt-4">Save changes</button>
+  </form>
+</div>
+{% if not is_organizer_user %}
+<div class="mt-card mt-card-body mt-3 d-flex flex-wrap align-items-center justify-content-between gap-3 bg-accent-soft">
+  <div><div class="fw-semibold">Want to sell tickets for your own events?</div><small class="text-muted">Apply to become an organizer.</small></div>
+  <a href="{% url 'organizer_apply' %}" class="btn btn-primary btn-sm">Become an organizer</a>
+</div>
+{% endif %}
+{% endblock %}

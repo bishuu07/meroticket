@@ -1,0 +1,44 @@
+{% extends "ticket/base.html" %}
+{% load mt_tags %}
+{% block title %}Find my booking{% endblock %}
+{% block navbar %}{% include "ticket/partials/navbar.html" with bordered=1 %}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:760px">
+  <h1 class="page-title mt-3">Find my booking</h1>
+  <p class="text-muted">Lost your ticket email or closed the page after paying? Enter the email and phone number you used at checkout.</p>
+  <form method="post" class="panel mb-4" novalidate>
+    {% csrf_token %}
+    <div class="row g-3">
+      <div class="col-sm-6">
+        <label class="form-label" for="fb-email">Email Address</label>
+        <div class="input-icon"><i class="bi bi-envelope-fill"></i><input type="email" id="fb-email" name="email" value="{{ email }}" class="form-control" placeholder="example@gmail.com" required></div>
+      </div>
+      <div class="col-sm-6">
+        <label class="form-label" for="fb-phone">Phone Number</label>
+        <div class="input-icon"><i class="bi bi-telephone-fill"></i><input type="tel" id="fb-phone" name="phone" value="{{ phone }}" class="form-control" placeholder="98********" required></div>
+      </div>
+    </div>
+    <button class="btn btn-primary mt-3 px-4"><i class="bi bi-search me-1"></i> Find bookings</button>
+  </form>
+
+  {% if orders is not None %}
+    {% for o in orders %}
+      <div class="panel mb-3 d-flex flex-wrap justify-content-between align-items-center gap-3" style="height:auto">
+        <div>
+          <div class="fw-semibold">{% for e in o.events %}{{ e.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+          <small class="text-muted">{{ o.purchase_order_id }} · {{ o.created_at|date:"d M Y, h:i A" }} · {{ o.amount_due|rs }}</small>
+        </div>
+        <div>
+          {% if o.status == 'paid' %}<a href="{{ o.get_absolute_url }}" class="btn btn-primary btn-sm"><i class="bi bi-qr-code me-1"></i> View tickets</a>
+          {% elif o.status == 'pending' %}<span class="tag me-2">Not paid</span><a href="{% url 'order_pay' o.public_id %}" class="btn btn-outline-dark btn-sm">Complete payment</a>
+          {% elif o.needs_attention %}<span class="tag">Under review — we'll contact you</span>
+          {% else %}<span class="tag tag-muted">{{ o.get_status_display }}</span>{% endif %}
+        </div>
+      </div>
+    {% empty %}
+      <div class="panel empty-state" style="height:auto"><i class="bi bi-search"></i><h5 class="mt-3">No bookings found</h5>
+        <p class="mb-0">Check the email and phone number. Still stuck? <a href="{% url 'page' 'contact' %}">Contact us</a>.</p></div>
+    {% endfor %}
+  {% endif %}
+</section>
+{% endblock %}

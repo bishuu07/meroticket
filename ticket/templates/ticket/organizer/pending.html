@@ -1,0 +1,12 @@
+{% extends "ticket/base.html" %}
+{% block title %}Application pending{% endblock %}
+{% block content %}
+<section class="container section" style="max-width:640px">
+  <div class="mt-card empty-state">
+    <i class="bi bi-hourglass-split"></i>
+    <h4 class="mt-3 text-dark">Your organizer application is under review</h4>
+    <p>We'll notify you as soon as <strong>{{ organizer.company_name }}</strong> is approved. This usually takes 1–2 working days.</p>
+    <a href="{% url 'organizer_apply' %}" class="btn btn-outline-dark btn-sm">Edit application</a>
+  </div>
+</section>
+{% endblock %}
