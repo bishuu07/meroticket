@@ -1644,6 +1644,7 @@ class SessionTimeoutTests(Base):
 # ---------------------------------------------------------------------------
 # Commission per event, coupon funding, sales & income
 # ---------------------------------------------------------------------------
+@override_settings(DEFAULT_COMMISSION_PERCENT=5)  # the expected amounts below are worked out at 5%
 class MoneyTests(Base):
     def setUp(self):
         super().setUp()
@@ -2015,3 +2016,76 @@ class ManualRefundPayoutTests(Base):
         self.assertEqual(order.status, "refunded")
         refund.refresh_from_db()
         self.assertEqual(refund.approved_amount, Decimal("3000"))
+
+
+class CommissionAtApprovalTests(Base):
+    """Rate set when approving an organizer = default for their events; an event can get its own rate."""
+
+    def setUp(self):
+        super().setUp()
+        self.admin = User.objects.create_superuser("boss", "boss@example.com", "pw-12345678!")
+        org_user = User.objects.create_user("org@example.com", "org@example.com", "pw-12345678!")
+        self.org = Organizer.objects.create(user=org_user, company_name="Rock Co", approved=False)
+        self.client.force_login(self.admin)
+
+    def approve_org(self, rate):
+        return self.client.post(reverse("panel_action", args=["organizer", self.org.pk, "approve"]), {"commission": rate})
+
+    def approve_event(self, event, rate=""):
+        Event.objects.filter(pk=event.pk).update(status=Event.STATUS_PENDING, organizer=self.org)
+        return self.client.post(reverse("panel_action", args=["event", event.pk, "approve"]), {"commission": rate})
+
+    def test_rate_at_organizer_approval_is_default_for_their_events(self):
+        self.approve_org("abc")                                   # invalid: not approved
+        self.org.refresh_from_db()
+        self.assertFalse(self.org.approved)
+        self.approve_org("8")
+        self.org.refresh_from_db()
+        self.assertTrue(self.org.approved)
+        self.assertEqual(self.org.commission_percent, Decimal("8.00"))
+        self.assertTrue(any("8%" in m.body for m in mail.outbox))   # organizer told their rate
+
+        self.approve_event(self.event)                            # empty -> organizer's 8%
+        self.event.refresh_from_db()
+        self.assertIsNone(self.event.commission_percent)
+        self.assertEqual((self.event.effective_commission, self.event.commission_source), (Decimal("8.00"), "organizer"))
+        _, tickets = self.make_paid_order(qty=1)
+        self.assertEqual(Decimal(tickets[0].commission_rate), Decimal("8.00"))
+
+        self.approve_event(self.event, "12.5")                    # this event: its own rate
+        self.event.refresh_from_db()
+        self.assertEqual((self.event.effective_commission, self.event.commission_source), (Decimal("12.50"), "event"))
+        self.approve_event(self.event, "150")                     # invalid: refused, rate unchanged
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.status, Event.STATUS_PENDING)
+        self.assertEqual(self.event.commission_percent, Decimal("12.50"))
+
+    def test_empty_rate_uses_platform_default_and_staff_cannot_set_rates(self):
+        staff = User.objects.create_user("mod", "mod@example.com", "pw-12345678!", is_staff=True)
+        self.client.force_login(staff)
+        self.approve_org("20")                                    # staff may approve, but not set a rate
+        self.org.refresh_from_db()
+        self.assertTrue(self.org.approved)
+        self.assertIsNone(self.org.commission_percent)
+        self.assertEqual(self.client.get(reverse("panel_organizers")).status_code, 403)
+
+    def test_organizers_page_changes_rate_and_organizer_sees_it(self):
+        self.approve_org("")
+        url = reverse("panel_organizers")
+        self.assertContains(self.client.get(url), "Rock Co")
+        mail.outbox.clear()
+        self.client.post(url, {"organizer": self.org.pk, "commission": "6.5"})
+        self.org.refresh_from_db()
+        self.assertEqual(self.org.commission_percent, Decimal("6.50"))
+        self.assertTrue(any("6.5%" in m.body for m in mail.outbox))
+        self.client.post(url, {"organizer": self.org.pk, "commission": ""})   # back to the platform default
+        self.org.refresh_from_db()
+        self.assertIsNone(self.org.commission_percent)
+
+        self.client.post(url, {"organizer": self.org.pk, "commission": "7"})
+        Event.objects.filter(pk=self.event.pk).update(organizer=self.org, commission_percent=Decimal("10"))
+        self.client.force_login(self.org.user)
+        self.assertContains(self.client.get(reverse("organizer_dashboard")), "Your commission rate: 7%")
+        r = self.client.get(reverse("organizer_events"))
+        self.assertContains(r, "10%")
+        self.assertContains(r, "agreed for this event")

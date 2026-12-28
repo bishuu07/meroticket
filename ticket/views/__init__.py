@@ -11,7 +11,7 @@ from .public import (  # noqa: F401
     event_detail, event_list, event_redirect, home, newsletter_subscribe, page, testimonials, wishlist_toggle,
 )
 from .staff import (  # noqa: F401
-    event_commission, offline_batches, offline_design_delete, offline_design_template, offline_sheet, offline_tickets, offline_void, panel_action, settlement, event_report_view, refunds, panel_dashboard, sales_report,
+    event_commission, offline_batches, offline_design_delete, offline_design_template, offline_sheet, offline_tickets, offline_void, panel_action, panel_organizers, settlement, event_report_view, refunds, panel_dashboard, sales_report,
     scanner_log, scanner_page, verify_ticket,
 )
 from . import organizer  # noqa: F401

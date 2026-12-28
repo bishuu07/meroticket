@@ -8,7 +8,10 @@
   <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mt-3 mb-3">
     <div><div class="eyebrow">Super admin</div><h1 class="section-title">Sales &amp; income</h1>
       <small class="text-muted">Online ticket sales only. Each ticket keeps the commission rate it was sold at.</small></div>
-    <a href="?{% if query %}{{ query }}&amp;{% endif %}export=csv" class="btn btn-sm btn-dark"><i class="bi bi-download"></i> Export CSV</a>
+    <div class="d-flex gap-2">
+      <a href="{% url 'panel_organizers' %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-people"></i> Organizer rates</a>
+      <a href="?{% if query %}{{ query }}&amp;{% endif %}export=csv" class="btn btn-sm btn-dark"><i class="bi bi-download"></i> Export CSV</a>
+    </div>
   </div>
 
   <form method="get" class="mt-card mt-card-body mb-4 sales-filter">

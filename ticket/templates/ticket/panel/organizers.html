@@ -1,0 +1,44 @@
+{% extends "ticket/base.html" %}
+{% block title %}Organizers & commission{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<section class="container section-sm" style="max-width:1100px">
+  <a href="{% url 'panel_dashboard' %}" class="back-link"><i class="bi bi-arrow-left"></i> Admin dashboard</a>
+  <div class="eyebrow mt-3">Super admin</div>
+  <h1 class="section-title mb-1">Organizers &amp; commission</h1>
+  <p class="small text-muted mb-4">Each organizer's rate is the default for all their events. An event can have its own rate
+    (set when approving it, or in <a href="{% url 'sales_report' %}">Sales &amp; income</a>), which wins over this one.
+    Leave the box empty to use the platform default of <strong>{{ default_rate|floatformat:-2 }}%</strong>.
+    Changes apply to <strong>new sales only</strong>; sold tickets keep their rate. The organizer is emailed when their rate changes.</p>
+
+  <div class="mt-card">
+    <div class="table-responsive">
+      <table class="table table-clean mb-0 align-middle">
+        <thead><tr><th>Organizer</th><th>Status</th><th class="text-end">Events</th><th>Commission</th></tr></thead>
+        <tbody>
+        {% for o in orgs %}
+          <tr>
+            <td><strong>{{ o.company_name }}</strong><br><small class="text-muted">{{ o.user.email }}{% if o.contact_no %} · {{ o.contact_no }}{% endif %}</small></td>
+            <td>{% if o.approved %}<span class="tag tag-success">Approved</span>{% else %}<span class="tag">Pending</span>{% endif %}</td>
+            <td class="text-end">{{ o.n_events }}{% if o.n_own_rate %}<br><small class="text-muted">{{ o.n_own_rate }} with own rate</small>{% endif %}</td>
+            <td>
+              <form method="post" class="d-flex align-items-center gap-1">
+                {% csrf_token %}<input type="hidden" name="organizer" value="{{ o.pk }}">
+                <input type="number" name="commission" step="0.01" min="0" max="100" class="form-control form-control-sm" style="width:90px"
+                       value="{% if o.commission_percent is not None %}{{ o.commission_percent|floatformat:-2 }}{% endif %}"
+                       placeholder="{{ default_rate|floatformat:-2 }}" aria-label="Commission % for {{ o.company_name }}">
+                <span class="small">%</span>
+                <button class="btn btn-sm btn-outline-dark">Save</button>
+              </form>
+              <small class="text-muted">{% if o.commission_percent is not None %}own rate{% else %}platform default{% endif %} &ndash; now {{ o.effective_commission|floatformat:-2 }}%</small>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="text-center text-muted py-4">No organizers yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}

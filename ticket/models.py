@@ -14,6 +14,12 @@ from django.utils.functional import cached_property
 from django.utils.text import slugify
 
 
+def pct(value):
+    """Decimal('8.00') -> '8', Decimal('6.50') -> '6.5' (for messages about commission rates)."""
+    d = Decimal(value or 0).normalize()
+    return f"{d:f}"
+
+
 # ---------------------------------------------------------------------------
 # Users, roles & organizers
 # ---------------------------------------------------------------------------

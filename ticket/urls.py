@@ -109,6 +109,7 @@ urlpatterns = [
     path("panel/", views.panel_dashboard, name="panel_dashboard"),
     path("panel/sales/", views.sales_report, name="sales_report"),
     path("panel/refunds/", views.refunds, name="panel_refunds"),
+    path("panel/organizers/", views.panel_organizers, name="panel_organizers"),
     path("panel/sales/event/<int:pk>/commission/", views.event_commission, name="event_commission"),
     path("panel/sales/event/<int:pk>/settlement/", views.settlement, name="event_settlement"),
     path("panel/sales/event/<int:pk>/report/", views.event_report_view, name="event_report"),

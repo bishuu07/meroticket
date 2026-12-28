@@ -13,6 +13,7 @@
       <a href="{% url 'admin:ticket_coupon_changelist' %}" class="btn btn-sm btn-outline-dark">Coupons</a>
       {% if user.is_superuser %}<a href="{% url 'sales_report' %}" class="btn btn-sm btn-primary"><i class="bi bi-cash-coin"></i> Sales &amp; income</a>{% endif %}
       {% if user.is_superuser %}<a href="{% url 'offline_batches' %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-qr-code"></i> Offline QR</a>{% endif %}
+      {% if user.is_superuser %}<a href="{% url 'panel_organizers' %}" class="btn btn-sm btn-outline-dark"><i class="bi bi-people"></i> Organizers &amp; commission</a>{% endif %}
       <a href="{% url 'admin:index' %}" class="btn btn-sm btn-dark"><i class="bi bi-gear"></i> Full admin</a>
     </div>
   </div>
@@ -79,7 +80,9 @@
             <div class="fw-semibold small">{{ o.company_name }}</div>
             <small class="text-muted">{{ o.user.email }} · {{ o.contact_no }} · PAN {{ o.pan_number|default:"-" }}</small>
             <div class="d-flex gap-1 mt-1">
-              <form method="post" action="{% url 'panel_action' 'organizer' o.pk 'approve' %}">{% csrf_token %}<button class="btn btn-sm btn-dark">Approve</button></form>
+              <form method="post" action="{% url 'panel_action' 'organizer' o.pk 'approve' %}" class="d-inline-flex align-items-center gap-1">{% csrf_token %}
+                {% if user.is_superuser %}<input type="number" name="commission" step="0.01" min="0" max="100" class="form-control form-control-sm approve-rate" placeholder="{{ o.effective_commission|floatformat:-2 }}" title="Default commission % for all their events (empty = platform default {{ o.effective_commission|floatformat:-2 }}%)" aria-label="Commission % for {{ o.company_name }}"><span class="small">%</span>{% endif %}
+                <button class="btn btn-sm btn-dark">Approve</button></form>
               <form method="post" action="{% url 'panel_action' 'organizer' o.pk 'reject' %}" data-confirm="Reject and delete this application?">{% csrf_token %}<button class="btn btn-sm btn-light text-danger">Reject</button></form>
             </div>
           </div>
@@ -93,6 +96,8 @@
           <div class="py-2 {% if not forloop.last %}border-bottom{% endif %}">
             <a href="{{ e.get_absolute_url }}" target="_blank" class="fw-semibold small">{{ e.name }} <i class="bi bi-box-arrow-up-right"></i></a>
             <div><small class="text-muted">{{ e.organizer.company_name|default:"-" }} · {{ e.date|date:"d M Y" }}</small></div>
+            {% if user.is_superuser %}<div><small class="text-muted">Commission if left empty: <strong>{{ e.effective_commission|floatformat:-2 }}%</strong>
+              ({% if e.commission_source == 'event' %}already set for this event{% elif e.commission_source == 'organizer' %}organizer's rate{% else %}platform default{% endif %})</small></div>{% endif %}
             <form method="post" action="{% url 'panel_action' 'event' e.pk 'approve' %}" class="d-inline-flex align-items-center gap-1 mt-1">{% csrf_token %}
               {% if user.is_superuser %}<input type="number" name="commission" step="0.01" min="0" max="100" class="form-control form-control-sm approve-rate" placeholder="{{ e.effective_commission|floatformat:-2 }}" title="Commission % for this event (empty = {{ e.effective_commission|floatformat:-2 }}%)" aria-label="Commission % for {{ e.name }}"><span class="small">%</span>{% endif %}
               <button class="btn btn-sm btn-dark">Approve</button></form>

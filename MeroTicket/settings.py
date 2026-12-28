@@ -222,7 +222,7 @@ FONEPAY_V2_PAYMENT_MODE = env("FONEPAY_V2_PAYMENT_MODE", "QR")  # paymentMode se
 FONEPAY_TOKEN_TTL = int(env("FONEPAY_TOKEN_TTL", "1500"))        # seconds to reuse the login token
 
 # Platform commission (percent) charged to organizers unless overridden per organizer
-DEFAULT_COMMISSION_PERCENT = float(env("DEFAULT_COMMISSION_PERCENT", "5"))
+DEFAULT_COMMISSION_PERCENT = float(env("DEFAULT_COMMISSION_PERCENT", "10"))
 
 
 # ---------------------------------------------------------------------------

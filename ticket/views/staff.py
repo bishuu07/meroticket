@@ -23,7 +23,7 @@ from ._utils import is_gate_staff, is_organizer, safe_next
 from .organizer import approve_organizer
 from ..forms import OfflineBatchForm
 from ..models import (
-    Event, OfflineBatch, Organizer, PaymentOrder, RefundRequest, ScanLog, StaffScanLog, Ticket, TicketDesign,
+    Event, OfflineBatch, Organizer, PaymentOrder, RefundRequest, ScanLog, StaffScanLog, Ticket, TicketDesign, pct,
 )
 from ..reconcile import check_order_payment, reconcile
 from ..services import (
@@ -235,6 +235,20 @@ def panel_dashboard(request):
     })
 
 
+def parse_rate(raw):
+    """'' -> (None, None) | '7.5' -> (Decimal('7.50'), None) | bad -> (None, error message)."""
+    raw = (raw or "").strip()
+    if raw == "":
+        return None, None
+    try:
+        rate = Decimal(raw)
+    except ArithmeticError:
+        return None, "Commission must be a number between 0 and 100."
+    if not (0 <= rate <= 100):
+        return None, "Commission must be a number between 0 and 100."
+    return rate.quantize(Decimal("0.01")), None
+
+
 @staff_member_required
 @require_POST
 def panel_action(request, kind, pk, action):
@@ -242,8 +256,13 @@ def panel_action(request, kind, pk, action):
     if kind == "organizer":
         org = get_object_or_404(Organizer, pk=pk)
         if action == "approve":
-            approve_organizer(org)
-            messages.success(request, f"Organizer {org} approved.")
+            rate, error = parse_rate(request.POST.get("commission")) if request.user.is_superuser else (None, None)
+            if error:
+                messages.error(request, error)
+                return redirect("panel_dashboard")
+            approve_organizer(org, commission=rate)
+            messages.success(request, f"Organizer {org} approved at {pct(org.effective_commission)}% commission"
+                                      f"{'' if org.commission_percent is not None else ' (platform default)'}.")
         elif action == "reject":
             notify(org.user, "Organizer application not approved",
                    note or "Unfortunately your organizer application was not approved.", email=True)
@@ -252,23 +271,26 @@ def panel_action(request, kind, pk, action):
     elif kind == "event":
         event = get_object_or_404(Event, pk=pk)
         if action == "approve":
+            # only the super admin sets commission; empty = the organizer's rate (or the platform default)
+            rate, error = parse_rate(request.POST.get("commission")) if request.user.is_superuser else (None, None)
+            if error:
+                messages.error(request, f"'{event.name}' not approved: {error}")
+                return redirect("panel_dashboard")
             event.status = Event.STATUS_APPROVED
             event.active = True
             fields = ["status", "active"]
-            raw = (request.POST.get("commission") or "").strip()
-            if raw and request.user.is_superuser:  # only the super admin sets commission
-                try:
-                    rate = Decimal(raw)
-                    if 0 <= rate <= 100:
-                        event.commission_percent = rate.quantize(Decimal("0.01"))
-                        fields.append("commission_percent")
-                except ArithmeticError:
-                    pass
+            if rate is not None:
+                event.commission_percent = rate
+                fields.append("commission_percent")
             event.save(update_fields=fields)
+            src = {"event": "agreed for this event", "organizer": "your standard rate",
+                   "default": "standard rate"}[event.commission_source]
             if event.organizer:
-                notify(event.organizer.user, f"Event approved: {event.name}", "Your event is now live.",
+                notify(event.organizer.user, f"Event approved: {event.name}",
+                       f"Your event is now live. Commission on its ticket sales: {pct(event.effective_commission)}% ({src}).",
                        link=event.get_absolute_url(), email=True)
-            messages.success(request, f"Event '{event.name}' approved.")
+            messages.success(request, f"Event '{event.name}' approved at {pct(event.effective_commission)}% commission "
+                                      f"({event.commission_source} rate).")
         elif action == "reject":
             event.status = Event.STATUS_REJECTED
             event.rejection_reason = note[:255]
@@ -600,7 +622,7 @@ def event_commission(request, pk):
             return redirect(safe_next(request, reverse("sales_report")))
         event.commission_percent = rate.quantize(Decimal("0.01"))
     event.save(update_fields=["commission_percent"])
-    messages.success(request, f"Commission for '{event.name}' is now {event.effective_commission:g}%"
+    messages.success(request, f"Commission for '{event.name}' is now {pct(event.effective_commission)}%"
                               f"{' (default)' if event.commission_percent is None else ''}. "
                               f"It applies to new sales; tickets already sold keep their rate.")
     return redirect(safe_next(request, reverse("sales_report")))
@@ -668,4 +690,38 @@ def refunds(request):
         "rows": rows[:300], "totals": refund_totals(qs), "per_event": per_event,
         "status": status, "event_filter": event_id, "statuses": RefundRequest.STATUS_CHOICES,
         "payout_choices": RefundRequest.PAYOUT_CHOICES,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Organizers & their default commission (super admin)
+# ---------------------------------------------------------------------------
+@superuser_required
+def panel_organizers(request):
+    from django.conf import settings as dj
+    if request.method == "POST":
+        org = get_object_or_404(Organizer, pk=request.POST.get("organizer"))
+        rate, error = parse_rate(request.POST.get("commission"))
+        if error:
+            messages.error(request, error)
+        else:
+            before = org.effective_commission
+            org.commission_percent = rate
+            org.save(update_fields=["commission_percent"])
+            after = org.effective_commission
+            if after != before and org.approved:
+                notify(org.user, "Commission rate updated",
+                       f"MeroTicket's commission on your new ticket sales is now {pct(after)}% (was {pct(before)}%). "
+                       f"Tickets already sold keep their rate; events with their own agreed rate are not affected.",
+                       link="/organizer/", email=True)
+            messages.success(request, f"{org.company_name}: commission is now {pct(after)}%"
+                                      f"{' (platform default)' if rate is None else ''}. It applies to new sales of "
+                                      f"their events that have no rate of their own.")
+        return redirect(request.get_full_path())
+    orgs = (Organizer.objects.select_related("user")
+            .annotate(n_events=Count("events", distinct=True),
+                      n_own_rate=Count("events", filter=Q(events__commission_percent__isnull=False), distinct=True))
+            .order_by("-approved", "company_name"))
+    return render(request, "ticket/panel/organizers.html", {
+        "orgs": orgs, "default_rate": Decimal(str(dj.DEFAULT_COMMISSION_PERCENT)),
     })

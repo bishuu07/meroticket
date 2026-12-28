@@ -16,7 +16,7 @@ from ..forms import (
     AttendeeMessageForm, CancelEventForm, EventForm, GateStaffCreateForm, GateStaffEditForm, GateStaffPasswordForm,
     OrganizerApplicationForm, OrganizerCouponForm, TicketTypeFormSet,
 )
-from ..models import Coupon, Event, EventImage, GateStaff, OfflineBatch, Organizer, Profile, Ticket
+from ..models import Coupon, Event, EventImage, GateStaff, OfflineBatch, Organizer, Profile, Ticket, pct
 from ..services import (
     broadcast_to_attendees, cancel_event, finish_money, money_aggregates, money_totals, notify, offline_breakdown,
     offline_breakdown_csv, offline_summary, event_settlement, event_report, reschedule_event,
@@ -106,7 +106,7 @@ def dashboard(request):
 
 @organizer_required
 def event_list(request):
-    events = request.organizer.events.annotate(
+    events = request.organizer.events.select_related("organizer").annotate(
         tickets_sold=Sum("ticket_types__sold")).order_by("-date")
     return render(request, "ticket/organizer/events.html", {"events": events, "nav": "events"})
 
@@ -417,10 +417,17 @@ def coupon_toggle(request, pk):
     return redirect("organizer_coupons")
 
 
-def approve_organizer(org):
-    """Used by admin actions."""
+def approve_organizer(org, commission=None):
+    """Approve an organizer application. `commission` (Decimal) = their default rate for every event;
+    None = keep the current one (empty = platform default)."""
     org.approved = True
-    org.save(update_fields=["approved"])
+    fields = ["approved"]
+    if commission is not None:
+        org.commission_percent = commission
+        fields.append("commission_percent")
+    org.save(update_fields=fields)
     Profile.objects.filter(user=org.user).update(role=Profile.ROLE_ORGANIZER)
     notify(org.user, "You're approved as an organizer 🎉",
-           "You can now create events from your organizer dashboard.", link="/organizer/", email=True)
+           f"You can now create events from your organizer dashboard. MeroTicket's commission on your ticket "
+           f"sales is {pct(org.effective_commission)}%, unless a different rate is agreed for a particular event.",
+           link="/organizer/", email=True)

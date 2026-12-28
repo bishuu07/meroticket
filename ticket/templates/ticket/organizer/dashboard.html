@@ -12,6 +12,12 @@
   <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><div class="value">{{ stats.tickets }}</div><div class="label">Tickets sold · {{ stats.checked_in }} checked in</div></div></div>
   <div class="col-6 col-xl-3"><div class="stat-card"><span class="icon"><i class="bi bi-calendar-check"></i></span><div class="value">{{ stats.active }} / {{ stats.events }}</div><div class="label">Live / total events</div></div></div>
 </div>
+<div class="mt-card mt-card-body mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+  <span><i class="bi bi-percent me-1 text-accent"></i> <strong>Your commission rate: {{ org.effective_commission|floatformat:-2 }}%</strong>
+    <small class="text-muted">&ndash; MeroTicket's share of your online ticket sales{% if org.commission_percent is None %} (standard rate){% endif %}.
+      Some events may have their own agreed rate; each event's rate is shown in My events.</small></span>
+  <a href="{% url 'organizer_events' %}" class="small">My events <i class="bi bi-arrow-right"></i></a>
+</div>
 {% if offline.n %}
 <a href="{% url 'organizer_offline' %}" class="mt-card mt-card-body d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 text-dark text-decoration-none">
   <span><i class="bi bi-qr-code me-2 text-accent"></i><strong>Offline tickets:</strong> {{ offline.n }} printed QR codes &middot; {{ offline.scanned }} scanned &middot; value {{ offline.value|rs }}
