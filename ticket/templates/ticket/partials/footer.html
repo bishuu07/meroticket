@@ -14,9 +14,9 @@
           {% if siteinfo.phone_number %}<a class="wa" href="https://wa.me/977{{ siteinfo.phone_number|cut:' '|cut:'-' }}" target="_blank" rel="noopener" aria-label="WhatsApp"><i class="bi bi-whatsapp"></i></a>{% endif %}
         </div>
       </div>
-      <div class="col-6 col-lg-3 offset-lg-1">
+      <div class="col-12 col-sm-6 col-lg-3 offset-lg-1">
         <h6>Links</h6>
-        <ul class="list-unstyled d-grid gap-3">
+        <ul class="list-unstyled d-grid gap-3 footer-links">
           <li><a href="{% url 'home' %}">Home</a></li>
           <li><a href="{% url 'page' 'about' %}">About us</a></li>
           <li><a href="{% url 'page' 'privacy' %}">Private policies</a></li>
@@ -27,7 +27,7 @@
           <li><a href="{% url 'organizer_apply' %}">Host an event</a></li>
         </ul>
       </div>
-      <div class="col-6 col-lg-3">
+      <div class="col-12 col-sm-6 col-lg-3">
         <h6>Contact us</h6>
         <ul class="list-unstyled d-grid gap-3 contact">
           {% if siteinfo.phone_number %}<li><i class="bi bi-telephone-fill"></i>{{ siteinfo.phone_number }}{% if siteinfo.phone_number2 %} · {{ siteinfo.phone_number2 }}{% endif %}</li>{% endif %}
@@ -36,6 +36,6 @@
         </ul>
       </div>
     </div>
-    <div class="bottom">© Mero.Tickets . {% now "Y" %} Fusion IT Solutions . All Rights Reserved</div>
+    <div class="bottom">© Mero.Tickets · {% now "Y" %} <span class="d-inline-block">Fusion IT Solutions · All Rights Reserved</span></div>
   </div>
 </footer>

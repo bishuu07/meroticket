@@ -150,6 +150,10 @@ a:hover { color: #ffd060; }
   .mt-card .table-clean tbody tr:last-child { border-bottom: 0; }
 }
 .dropdown-menu { --bs-dropdown-bg: var(--mt-card); --bs-dropdown-link-color: #fff; --bs-dropdown-link-hover-bg: var(--mt-card-2); --bs-dropdown-link-hover-color: #fff; --bs-dropdown-border-color: var(--mt-line); }
+/* Account menu in the top bar: white panel, dark text (readable on phones too) */
+.mt-nav .dropdown-menu { --bs-dropdown-bg: #fff; --bs-dropdown-color: var(--mt-ink); --bs-dropdown-link-color: var(--mt-ink); --bs-dropdown-link-hover-bg: #f5f6f8; --bs-dropdown-link-hover-color: var(--mt-ink); --bs-dropdown-link-active-bg: #fff6d6; --bs-dropdown-link-active-color: #8a6400; --bs-dropdown-border-color: #e5e7eb; --bs-dropdown-divider-bg: #eef0f3; color: var(--mt-ink); box-shadow: 0 12px 32px rgba(0,0,0,.35) !important; }
+.mt-nav .dropdown-menu .text-muted { color: #6b7280 !important; }
+.mt-nav .dropdown-menu .dropdown-item { padding-top: .55rem; padding-bottom: .55rem; }
 .alert { border-radius: var(--mt-radius-sm); }
 .modal-content { background: transparent; border: 0; }
 .pagination { --bs-pagination-bg: var(--mt-card); --bs-pagination-color: #fff; --bs-pagination-border-color: var(--mt-line); --bs-pagination-active-bg: var(--mt-accent); --bs-pagination-active-border-color: var(--mt-accent); --bs-pagination-active-color: var(--mt-ink); --bs-pagination-hover-bg: var(--mt-card-2); --bs-pagination-hover-color: #fff; }
@@ -198,7 +202,18 @@ a:hover { color: #ffd060; }
   .mt-nav .nav-link { font-size: .74rem; padding: .5rem .4rem !important; }
   .mt-nav .logo-box img { height: 50px; }
 }
-@media (max-width: 991px) { .mt-nav .navbar-collapse { background: var(--mt-card); border-radius: 10px; margin-top: 12px; padding: 8px; } .mt-nav .divider-v { display: none; } }
+/* Phones / tablets: the menu opened by the ☰ button is a white panel with dark text */
+@media (max-width: 991px) {
+  .mt-nav .navbar-collapse { background: #fff; border-radius: 12px; margin-top: 12px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+  .mt-nav .navbar-collapse .nav-item + .nav-item { border-top: 1px solid #eef0f3; }
+  .mt-nav .navbar-collapse .nav-link { color: var(--mt-ink) !important; font-size: .92rem; padding: .85rem 1rem !important; border-radius: 8px; }
+  .mt-nav .navbar-collapse .nav-link:hover, .mt-nav .navbar-collapse .nav-link:focus { background: #f5f6f8; color: var(--mt-ink) !important; }
+  .mt-nav .navbar-collapse .nav-link.active { background: #fff6d6; color: #8a6400 !important; box-shadow: inset 3px 0 0 var(--mt-accent); }
+  .mt-nav .navbar-collapse .nav-auth { color: #8a6400 !important; }
+  .mt-nav .divider-v { display: none; }
+  .navbar-toggler { border-color: rgba(255,255,255,.6); }
+  .navbar-toggler:focus { box-shadow: 0 0 0 .2rem rgba(245,180,0,.45); }
+}
 
 /* Home hero carousel ------------------------------------------------------- */
 .home-hero { padding: 8px 0 44px; }
@@ -605,6 +620,19 @@ a:hover { color: #ffd060; }
 .social a { width: 46px; height: 46px; border-radius: 50%; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1.45rem; }
 .social .fb { color: #1877f2; } .social .ig { color: #d62976; } .social .x { color: #000; } .social .tt { color: #010101; } .social .wa { color: #25d366; }
 .mt-footer .bottom { text-align: center; color: #fff; font-size: .72rem; font-weight: 600; margin-top: 48px; }
+/* Footer on phones: stacked sections, links in two columns, smaller social icons that can wrap */
+@media (max-width: 575px) {
+  .mt-footer { padding: 40px 0 18px; margin-top: 48px; }
+  .mt-footer .about { max-width: none; font-size: .82rem; }
+  .mt-footer h6 { font-size: 1rem; margin-bottom: 14px; }
+  .mt-footer .footer-links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px !important; }
+  .mt-footer ul a { font-size: .76rem; }
+  .mt-footer .contact li { font-size: .85rem; align-items: flex-start; }
+  .mt-footer .contact i { margin-top: 2px; }
+  .social { flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+  .social a { width: 40px; height: 40px; font-size: 1.2rem; }
+  .mt-footer .bottom { margin-top: 32px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12); line-height: 1.6; }
+}
 
 /* Misc: tags, pills, steps, toasts, dashboards ---------------------------- */
 .tag { display: inline-block; font-size: .7rem; font-weight: 700; padding: .2rem .6rem; border-radius: 999px; background: rgba(245,180,0,.16); color: var(--mt-accent); }
