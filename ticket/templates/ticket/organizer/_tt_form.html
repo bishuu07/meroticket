@@ -12,6 +12,7 @@
     <div class="col-md-3"><label class="form-label small">Entry valid until <span class="tt-hint">(empty = event end)</span></label>{% render_field f.valid_until class="form-control form-control-sm" %}{{ f.valid_until.errors }}</div>
     <div class="col-md-2 tt-price-col"><label class="form-label small">Early-bird price</label>{% render_field f.early_bird_price class="form-control form-control-sm" %}{{ f.early_bird_price.errors }}</div>
     <div class="col-md-2 tt-price-col"><label class="form-label small">Early-bird until</label>{% render_field f.early_bird_until class="form-control form-control-sm" %}{{ f.early_bird_until.errors }}</div>
+    <div class="col-md-2"><label class="form-label small">Scanner colour</label>{% render_field f.badge_color class="form-select form-select-sm" %}{{ f.badge_color.errors }}</div>
     <div class="col-md-4 tt-phase-note"><div class="small"><i class="bi bi-info-circle me-1"></i>Prices for this ticket are set in the <b>Price phases</b> table below.</div></div>
     <div class="col-md-2 d-flex align-items-end gap-3 pb-1">
       <div class="form-check">{% render_field f.active class="form-check-input" %}<label class="form-check-label small" for="{{ f.active.id_for_label }}">On sale</label></div>

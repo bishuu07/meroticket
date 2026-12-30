@@ -23,7 +23,7 @@ from ._utils import is_gate_staff, is_organizer, safe_next
 from .organizer import approve_organizer
 from ..forms import OfflineBatchForm
 from ..models import (
-    Event, OfflineBatch, Organizer, PaymentOrder, RefundRequest, ScanLog, StaffScanLog, Ticket, TicketDesign, pct,
+    Event, GateStaff, OfflineBatch, Organizer, PaymentOrder, RefundRequest, ScanLog, StaffScanLog, Ticket, TicketDesign, pct,
 )
 from ..reconcile import check_order_payment, reconcile
 from ..services import (
@@ -35,6 +35,14 @@ from ..services import (
 
 def _can_scan(user):
     return user.is_authenticated and user.is_active and (user.is_staff or is_organizer(user) or is_gate_staff(user))
+
+
+def _gates_for(tt, current):
+    """'Send to: Gate 2 – Sita, …' – the active gate staff of this event who admit this ticket type."""
+    names = [g.display_name for g in GateStaff.objects.filter(organizer_id=current.organizer_id, active=True)
+             .exclude(pk=current.pk).select_related("user").prefetch_related("events", "ticket_types")
+             if g.can_scan_event(tt.event) and g.can_admit_ticket_type(tt)]
+    return ("Send to: " + ", ".join(names[:4])) if names else ""
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +133,7 @@ def verify_ticket(request):
             tt = ticket.ticket_type
             event = tt.event
             info = {"event": event.name, "type": tt.name + (" · OFFLINE" if ticket.is_offline else ""),
+                    "type_name": tt.name, "color": tt.scanner_color,
                     "holder": ticket.purchaser_name or "", "ticket_number": ticket.display_number,
                     "offline": ticket.is_offline}
 
@@ -155,6 +164,11 @@ def verify_ticket(request):
                 log(ticket, "already_used")
                 used = timezone.localtime(ticket.used_time).strftime("%d %b %I:%M %p") if ticket.used_time else ""
                 return JsonResponse({"status": "used", "message": f"Already used {used}".strip(), **info})
+            if gate and not gate.can_admit_ticket_type(tt):
+                # Not marked as used: the holder still gets in at the right gate.
+                log(ticket, "wrong_gate")
+                return JsonResponse({"status": "wrong_gate", "message": f"Wrong gate – this is a {tt.name} ticket",
+                                     "note": _gates_for(tt, gate), **info})
 
             ticket.status = "USED"
             ticket.used_time = now

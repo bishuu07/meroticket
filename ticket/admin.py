@@ -64,7 +64,7 @@ class TicketTypeInline(admin.TabularInline):
     model = TicketType
     extra = 0
     fields = ("name", "price", "early_bird_price", "early_bird_until", "limit", "sold", "max_per_order",
-              "valid_from", "valid_until", "active")
+              "valid_from", "valid_until", "active", "badge_color")
     readonly_fields = ("sold",)
 
 
@@ -446,7 +446,7 @@ class PhasePriceInline(admin.TabularInline):
 
 @admin.register(PricePhase)
 class PricePhaseAdmin(admin.ModelAdmin):
-    list_display = ("event", "name", "starts_at")
+    list_display = ("event", "name", "position", "starts_at")
     list_filter = ("event",)
     search_fields = ("name", "event__name")
     inlines = [PhasePriceInline]
@@ -477,6 +477,6 @@ class GateStaffAdmin(admin.ModelAdmin):
     list_display = ("user", "organizer", "active", "created_at")
     list_filter = ("active", "organizer")
     search_fields = ("user__username", "user__first_name", "user__last_name", "organizer__company_name")
-    filter_horizontal = ("events",)
+    filter_horizontal = ("events", "ticket_types")
     raw_id_fields = ("user",)
 

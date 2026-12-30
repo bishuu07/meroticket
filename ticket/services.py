@@ -17,6 +17,8 @@ from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.db import transaction
 from django.db.models import F
+from django.db.models.functions import Greatest
+from django.urls import reverse
 from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -24,7 +26,8 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from .models import (
-    CartItem, Coupon, Notification, OfflineBatch, OrderItem, PaymentOrder, Ticket, TicketCounter, TicketType,
+    CartItem, Coupon, Notification, OfflineBatch, OrderItem, PaymentOrder, PhasePrice, Ticket, TicketCounter,
+    TicketType,
 )
 
 logger = logging.getLogger("ticket")
@@ -63,8 +66,8 @@ def build_lines(raw_lines):
             raise OrderError("Quantity must be at least 1.")
         if not tt.is_on_sale:
             raise OrderError(f"'{tt.name}' for {tt.event.name} is not available for booking.")
-        if qty > tt.limit:
-            raise OrderError(f"Not enough '{tt.name}' tickets available for {tt.event.name}. Please choose fewer.")
+        if qty > tt.available_now:
+            raise OrderError(not_enough_message(tt))
         if qty > tt.max_per_order:
             raise OrderError(f"You can buy at most {tt.max_per_order} '{tt.name}' tickets per order.")
         lines.append((tt, qty, tt.current_price))
@@ -166,7 +169,8 @@ def create_order(*, lines, name, phone, email, user=None, coupon=None, from_cart
     if total <= 0:
         raise OrderError("Order total must be greater than zero.")
     with transaction.atomic():
-        _take_stock([(tt.pk, qty) for tt, qty, _ in lines])
+        phase_of = _take_stock([(tt.pk, qty) for tt, qty, _ in lines],
+                               expected_prices={tt.pk: price for tt, _, price in lines})
         order = PaymentOrder.objects.create(
             purchase_order_id=f"ORDER-{uuid.uuid4().hex[:12].upper()}",
             user=user if user and user.is_authenticated else None,
@@ -180,9 +184,11 @@ def create_order(*, lines, name, phone, email, user=None, coupon=None, from_cart
                           for tt, _, _ in lines},
         )
         OrderItem.objects.bulk_create([
-            OrderItem(order=order, ticket_type=tt, quantity=qty, unit_price=price)
+            OrderItem(order=order, ticket_type=tt, quantity=qty, unit_price=price, phase_price_id=phase_of.get(tt.pk))
             for tt, qty, price in lines
         ])
+        tt_ids = [tt.pk for tt, _, _ in lines]
+        transaction.on_commit(lambda: check_seat_alerts(tt_ids))
     return order
 
 
@@ -192,20 +198,73 @@ def create_order(*, lines, name, phone, email, user=None, coupon=None, from_cart
 HOLD_DURATION = timedelta(minutes=30)
 
 
-def _take_stock(pairs):
-    """Atomically reserve [(ticket_type_id, qty)] or raise OrderError. Call inside a transaction."""
-    locked = {t.pk: t for t in TicketType.objects.select_for_update().select_related("event")
-              .filter(pk__in=[p for p, _ in pairs])}
+def not_enough_message(t):
+    """Why `t` cannot be bought in the asked quantity (phase seats or overall seats)."""
+    if t.available_now <= 0:
+        return f"Sorry, '{t.name}' tickets for {t.event.name} are sold out."
+    pp = t.active_phase_price
+    if pp is not None and pp.seats_left is not None and pp.seats_left < t.limit:
+        return (f"Only {t.available_now} '{t.name}' tickets are left at the {pp.phase.name} price "
+                f"(Rs {pp.price:,.0f}). Choose {t.available_now} or fewer - the rest can be bought at "
+                f"the next price once they are gone.")
+    return f"Sorry, only {t.available_now} '{t.name}' tickets are left for {t.event.name}. Please choose fewer."
+
+
+def _take_stock(pairs, expected_prices=None):
+    """Atomically reserve [(ticket_type_id, qty)] or raise OrderError. Call inside a transaction.
+
+    With price phases the seats also come out of the active phase. `expected_prices` (new orders)
+    is the price the customer saw: if a phase sold out or started meanwhile, the order is stopped
+    so they can review the new price. Returns {ticket_type_id: phase_price_id or None}."""
+    ids = [p for p, _ in pairs]
+    locked = {t.pk: t for t in TicketType.objects.select_for_update().select_related("event").filter(pk__in=ids)}
+    list(PhasePrice.objects.select_for_update().filter(ticket_type_id__in=ids))  # lock phase counters
+    phase_of = {}
     for tt_id, qty in pairs:
         t = locked[tt_id]
-        if t.limit < qty:
+        if expected_prices is not None and t.phase_rows:
+            if t.phases_sold_out:
+                raise OrderError(f"Sorry, '{t.name}' tickets for {t.event.name} are sold out.")
+            pp = t.active_phase_price
+            want = expected_prices.get(tt_id)
+            if want is not None and Decimal(want) != pp.price:
+                raise OrderError(f"The price of '{t.name}' just changed to Rs {pp.price:,.0f} "
+                                 f"({pp.phase.name} is now on sale). Please check your order and try again.")
+            if qty > t.available_now:
+                raise OrderError(not_enough_message(t))
+            phase_of[tt_id] = pp.pk
+        elif t.limit < qty:
             raise OrderError(f"Sorry, not enough '{t.name}' tickets available for {t.event.name}. Please choose fewer.")
     for tt_id, qty in pairs:
         TicketType.objects.filter(pk=tt_id).update(limit=F("limit") - qty)
+        if phase_of.get(tt_id):
+            PhasePrice.objects.filter(pk=phase_of[tt_id]).update(taken=F("taken") + qty)
+    return phase_of
 
 
 def _order_pairs(order):
     return [(tt.pk, qty) for tt, qty, _ in order.get_lines()]
+
+
+def _phase_items(order):
+    return [(i.phase_price_id, i.quantity) for i in order.items.all() if i.phase_price_id]
+
+
+def _retake_phase_seats(order):
+    """Seats of an order that come back after its hold had been released count for its phase again
+    (the customer keeps the price they checked out with)."""
+    for pp_id, qty in _phase_items(order):
+        PhasePrice.objects.filter(pk=pp_id).update(taken=F("taken") + qty)
+
+
+def _return_phase_seats(order):
+    """Give an abandoned order's seats back to its phase - but only while that phase is still selling.
+    Once a phase sold out and the next one started, it stays closed; the seats go back to the ticket's
+    overall pool and are sold at the current price."""
+    for pp_id, qty in _phase_items(order):
+        pp = PhasePrice.objects.filter(pk=pp_id).first()
+        if pp and not pp.is_sold_out:
+            PhasePrice.objects.filter(pk=pp_id).update(taken=Greatest(F("taken") - qty, 0))
 
 
 def ensure_hold(order):
@@ -216,6 +275,7 @@ def ensure_hold(order):
             return po
         if not po.stock_held:
             _take_stock(_order_pairs(po))
+            _retake_phase_seats(po)
             po.stock_held = True
         po.hold_expires_at = timezone.now() + HOLD_DURATION
         po.save(update_fields=["stock_held", "hold_expires_at"])
@@ -231,6 +291,7 @@ def release_hold(order):
             return False
         for tt_id, qty in _order_pairs(po):
             TicketType.objects.filter(pk=tt_id).update(limit=F("limit") + qty)
+        _return_phase_seats(po)
         po.stock_held = False
         po.save(update_fields=["stock_held"])
     order.stock_held = False
@@ -314,6 +375,8 @@ def finalize_order(order_id, transaction_id, raw_response, payment_method=None):
                 t.save(update_fields=["limit", "sold"])
                 if t.event.status == "cancelled":
                     problems.append(f"Paid for cancelled event '{t.event.name}' - refund required.")
+            if not po.stock_held:
+                _retake_phase_seats(po)
             po.stock_held = False
 
             po.is_verified = True
@@ -362,6 +425,7 @@ def finalize_order(order_id, transaction_id, raw_response, payment_method=None):
 
     log_payment(po, po.payment_method, "tickets_issued", transaction_id, "ok",
                 amount=po.amount_due, payload={"tickets": len(tickets)})
+    check_seat_alerts(tt_ids)
     for problem in problems:
         flag_attention(po, problem)
 
@@ -502,6 +566,111 @@ def send_mail_safe(subject, body, to, attachments=()):
     except Exception:
         logger.exception("Failed sending email '%s'", subject)
         return False
+
+
+# ---------------------------------------------------------------------------
+# "Few seats left" / "phase sold out" emails to the organizer
+# ---------------------------------------------------------------------------
+def seat_alert_threshold():
+    return int(getattr(settings, "SEAT_ALERT_THRESHOLD", 10))
+
+
+def _claim(model, pk, flag):
+    """Set an alert flag once (safe if two sales cross the line at the same moment)."""
+    return model.objects.filter(pk=pk, **{flag: False}).update(**{flag: True}) == 1
+
+
+def check_seat_alerts(tt_ids):
+    """Email the organizer when a ticket type or a price phase is down to the last few seats,
+    and when a phase sells out (the next one has started by itself). Never raises."""
+    try:
+        alerts = _collect_seat_alerts(tt_ids)
+    except Exception:
+        logger.exception("Seat alert check failed for %s", tt_ids)
+        return
+    for user, title, message, link in alerts:
+        try:
+            Notification.objects.create(user=user, title=title, message=message, link=link)
+        except Exception:
+            logger.exception("Could not save seat alert notification")
+    if not alerts:
+        return
+
+    def send():
+        for user, title, message, _ in alerts:
+            send_mail_safe(f"[MeroTicket] {title}", message, [user.email] if user.email else [])
+
+    if getattr(settings, "SEAT_ALERTS_ASYNC", True):
+        import threading
+        threading.Thread(target=send, daemon=True).start()  # the buyer's page does not wait for SMTP
+    else:
+        send()
+
+
+def _collect_seat_alerts(tt_ids):
+    limit = seat_alert_threshold()
+    out = []
+    for t in TicketType.objects.filter(pk__in=tt_ids).select_related("event__organizer__user"):
+        organizer = t.event.organizer
+        if organizer is None or organizer.user is None:
+            continue
+        user, event = organizer.user, t.event
+        link = reverse("organizer_event_edit", args=[event.pk])
+        edit_hint = f"To sell more, open the event in your organizer dashboard: {settings.SITE_URL.rstrip('/')}{link}" \
+            if getattr(settings, "SITE_URL", "") else "To sell more, edit the event in your organizer dashboard."
+
+        rows = t.phase_rows
+        for n, pp in enumerate(rows):
+            if pp.quantity is None:
+                continue
+            nxt = rows[n + 1] if n + 1 < len(rows) else None
+            if pp.is_sold_out and _claim(PhasePrice, pp.pk, "soldout_alert_sent"):
+                PhasePrice.objects.filter(pk=pp.pk).update(low_alert_sent=True)
+                if nxt:
+                    then = (f"{nxt.phase.name} is now on sale at Rs {nxt.price:,.0f}"
+                            + (f" ({nxt.seats_left} seats)." if nxt.seats_left is not None else "."))
+                else:
+                    then = (f"This was the last price phase, so '{t.name}' is now SOLD OUT"
+                            + (f" although {t.limit} seats are still unassigned." if t.limit else "."))
+                out.append((user, f"{pp.phase.name} sold out: {t.name} - {event.name}",
+                            f"All {pp.quantity} {pp.phase.name} seats for '{t.name}' at {event.name} are sold.\n\n"
+                            f"{then}\n\nWant to sell more at the {pp.phase.name} price? Add seats to "
+                            f"{pp.phase.name} in the Price phases table.\n{edit_hint}", link))
+            elif not pp.is_sold_out and pp.seats_left <= limit and pp is t.active_phase_price \
+                    and _claim(PhasePrice, pp.pk, "low_alert_sent"):
+                then = (f"When they are gone, {nxt.phase.name} starts automatically at Rs {nxt.price:,.0f}."
+                        if nxt else f"This is the last price phase - when they are gone, '{t.name}' is sold out.")
+                out.append((user, f"Only {pp.seats_left} {pp.phase.name} seats left: {t.name} - {event.name}",
+                            f"Only {pp.seats_left} of {pp.quantity} {pp.phase.name} seats for '{t.name}' at "
+                            f"{event.name} are left (Rs {pp.price:,.0f}).\n\n{then}\n\n"
+                            f"Want to sell more at this price? Add seats to {pp.phase.name} in the Price phases "
+                            f"table.\n{edit_hint}", link))
+
+        if t.limit <= limit and _claim(TicketType, t.pk, "low_alert_sent"):
+            title = (f"{t.name} SOLD OUT - {event.name}" if t.limit == 0
+                     else f"Only {t.limit} seats left: {t.name} - {event.name}")
+            out.append((user, title,
+                        (f"'{t.name}' at {event.name} is sold out." if t.limit == 0 else
+                         f"Only {t.limit} '{t.name}' seats are left for {event.name} (seats in unpaid "
+                         f"checkouts are held for 30 minutes).")
+                        + f"\n\nTo sell more, raise 'Seats available' for {t.name}.\n{edit_hint}", link))
+    return out
+
+
+def reset_seat_alerts(ticket_types):
+    """After the organizer adds seats: allow the alerts to fire again."""
+    limit = seat_alert_threshold()
+    for t in ticket_types:
+        if t.pk and t.limit > limit and t.low_alert_sent:
+            TicketType.objects.filter(pk=t.pk).update(low_alert_sent=False)
+        for pp in PhasePrice.objects.filter(ticket_type_id=t.pk):
+            fields = {}
+            if pp.soldout_alert_sent and not pp.is_sold_out:
+                fields["soldout_alert_sent"] = False
+            if pp.low_alert_sent and (pp.seats_left is None or pp.seats_left > limit):
+                fields["low_alert_sent"] = False
+            if fields:
+                PhasePrice.objects.filter(pk=pp.pk).update(**fields)
 
 
 def send_tickets_email(order, tickets):

@@ -94,8 +94,11 @@ def cart_view(request):
 def _line_problem(tt, qty):
     if not tt.is_on_sale:
         return "No longer available"
-    if qty > tt.limit:
-        return "Not enough tickets available" if tt.limit > 0 else "Sold out"
+    if qty > tt.available_now:
+        pp = tt.active_phase_price
+        if pp is not None and pp.seats_left is not None and pp.seats_left < tt.limit:
+            return f"Only {tt.available_now} left at the {pp.phase.name} price"
+        return "Not enough tickets available" if tt.available_now > 0 else "Sold out"
     if qty > tt.max_per_order:
         return f"Max {tt.max_per_order} per order"
     return ""

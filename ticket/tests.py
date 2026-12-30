@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from .models import (
     Cart, CartItem, Category, Coupon, Event, GateStaff, Notification, OfflineBatch, Organizer, PaymentOrder, RefundRequest,
-    Review, Ticket, TicketType, Wishlist,
+    Review, ScanLog, Ticket, TicketType, Wishlist,
 )
 from .services import cancel_event, create_order, finalize_order
 
@@ -22,6 +22,7 @@ TEST_SETTINGS = dict(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     KHALTI_SECRET_KEY="test", FONEPAY_SECRET_KEY="test", FONEPAY_MERCHANT_CODE="123",
     FONEPAY_API_VERSION="v1",  # don't inherit the developer's .env; v2 tests override this
+    SEAT_ALERTS_ASYNC=False,  # send organizer seat alerts inline so tests can read mail.outbox
     STORAGES={
         "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
         "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
@@ -1027,14 +1028,15 @@ class PricePhaseTests(Base):
         self.assertEqual(r.status_code, 302)
         self.assertEqual(self.event.price_phases.count(), 0)
 
-    def test_missing_phase_price_is_an_error(self):
+    def test_ticket_without_phase_prices_needs_its_own_price(self):
+        # Gold has no price in any phase, so it is sold at the price on its own card - which is empty here
         self._organizer()
         now = timezone.localtime(timezone.now())
         r, _ = self._post(reverse("organizer_event_edit", args=[self.event.pk]), {
             "ph-TOTAL": "1", "ph-0-name": "Early Bird", "ph-0-starts": now.strftime(self.FMT), "ph-0-p-0": "900",
         })
         self.assertEqual(r.status_code, 200)
-        self.assertTrue(any("Gold" in e for e in r.context["phase_errors"]))
+        self.assertTrue(r.context["formset"].forms[1].errors.get("price"))
         self.assertEqual(self.event.price_phases.count(), 0)
 
 
@@ -1464,11 +1466,11 @@ class GateStaffTests(Base):
         self.jazz = TicketType.objects.create(event=self.other_event, name="Floor", price=Decimal("800"), limit=50,
                                               valid_from=now - timedelta(hours=1), valid_until=now + timedelta(days=6))
 
-    def create_login(self, username="rock-gate1", events=()):
+    def create_login(self, username="rock-gate1", events=(), types=(), name="Gate One"):
         self.client.force_login(self.org.user)
         r = self.client.post(reverse("organizer_gate_staff"), {
-            "full_name": "Gate One", "username": username, "password1": self.PW, "password2": self.PW,
-            "events": [e.pk for e in events]})
+            "full_name": name, "username": username, "password1": self.PW, "password2": self.PW,
+            "events": [e.pk for e in events], "ticket_types": [t.pk for t in types]})
         self.client.logout()
         return r
 
@@ -1578,6 +1580,63 @@ class GateStaffTests(Base):
         gs.refresh_from_db()
         self.assertFalse(gs.active)
         self.assertFalse(Client().login(username="rock-gate1", password=new_pw))  # cannot log in any more
+
+    # --- Gate rules + ticket-type badge -------------------------------------------------------
+    def test_scan_result_has_type_and_colour(self):
+        self.create_login()
+        self.login_as_gate()
+        d = self.scan(self.ticket(self.vip))
+        self.assertEqual((d["status"], d["type_name"], d["color"]), ("valid", "VIP", "gold"))
+        TicketType.objects.filter(pk=self.gold.pk).update(badge_color="red")   # organizer's own choice wins
+        self.assertEqual(self.scan(self.ticket(self.gold))["color"], "red")
+
+    def test_auto_colours(self):
+        self.assertEqual(TicketType(name="General Admission").scanner_color, "blue")
+        self.assertEqual(TicketType(name="VVIP Lounge").scanner_color, "gold")
+        self.assertIn(TicketType(name="Student").scanner_color, TicketType._AUTO_COLORS)
+
+    def test_vip_gate_refuses_other_types_without_using_the_ticket(self):
+        self.create_login(types=[self.vip], name="VIP Gate")
+        self.create_login(username="rock-gate2", name="Main Gate")       # no rules: admits everything
+        gold = self.ticket(self.gold)
+        self.login_as_gate()
+        d = self.scan(gold)
+        self.assertEqual(d["status"], "wrong_gate")
+        self.assertIn("Gold ticket", d["message"])
+        self.assertIn("Main Gate", d["note"])                             # where to send them
+        gold.refresh_from_db()
+        self.assertEqual(gold.status, "VALID")                           # still usable at the right gate
+        self.assertEqual(self.scan(self.ticket(self.vip))["status"], "valid")
+        self.assertEqual(ScanLog.objects.filter(result="wrong_gate").count(), 1)
+        self.client.logout()
+        self.login_as_gate("rock-gate2")
+        self.assertEqual(self.scan(gold)["status"], "valid")
+
+    def test_gate_rule_only_restricts_events_with_ticked_types(self):
+        tt2 = TicketType.objects.create(event=self.event2, name="GA", price=Decimal("500"), limit=50,
+                                        valid_from=timezone.now() - timedelta(hours=1),
+                                        valid_until=timezone.now() + timedelta(days=30))
+        self.create_login(types=[self.vip])        # rule set for event 1 only
+        self.login_as_gate()
+        self.assertEqual(self.scan(self.ticket(tt2))["status"], "valid")
+
+    def test_organizer_scans_ignore_gate_rules(self):
+        self.client.force_login(self.org.user)
+        self.assertEqual(self.scan(self.ticket(self.gold))["status"], "valid")
+
+    def test_gate_rules_form(self):
+        self.create_login(events=[self.event2], types=[self.vip])        # VIP is not an event-2 type
+        self.assertEqual(GateStaff.objects.count(), 0)
+        self.create_login(types=[self.vip, self.gold])
+        gs = GateStaff.objects.get()
+        self.assertEqual(set(gs.ticket_types.all()), {self.vip, self.gold})
+        self.client.force_login(self.org.user)
+        r = self.client.get(reverse("organizer_gate_staff_detail", args=[gs.pk]))
+        self.assertContains(r, "Ticket types they can admit")
+        self.client.post(reverse("organizer_gate_staff_detail", args=[gs.pk]),
+                         {"action": "update", "full_name": "Gate One", "active": "on", "ticket_types": [self.vip.pk]})
+        self.assertEqual(list(gs.ticket_types.all()), [self.vip])
+        self.assertContains(self.client.get(reverse("organizer_gate_staff")), "Only: VIP")
 
 
 # ---------------------------------------------------------------------------
@@ -2114,3 +2173,226 @@ class TicketPhaseTabsTests(Base):
         TicketType.objects.filter(pk=self.gold.pk).update(early_bird_until=timezone.now() - timedelta(hours=1))
         tabs, _ = self.tabs()
         self.assertEqual(tabs, [("Early Bird", "Ended"), ("Regular price", "Active")])
+
+
+# ---------------------------------------------------------------------------
+# Price phases with their own seats: Early Bird sells out -> Phase 1 starts by itself
+# ---------------------------------------------------------------------------
+class PhaseSeatTests(Base):
+    FMT = "%Y-%m-%dT%H:%M"
+
+    def setUp(self):
+        super().setUp()
+        from .models import PhasePrice, PricePhase
+        self.PhasePrice = PhasePrice
+        org_user = User.objects.create_user("org@example.com", "org@example.com", "pw-12345678!")
+        self.org = Organizer.objects.create(user=org_user, company_name="Rock Co", approved=True)
+        Event.objects.filter(pk=self.event.pk).update(organizer=self.org)
+        TicketType.objects.filter(pk=self.gold.pk).update(limit=100, max_per_order=50)
+        now = timezone.now()
+        # Early Bird 20 seats, Phase 1 30 seats (no date: only after sell-out), Phase 2 rest (date far away)
+        self.eb = PricePhase.objects.create(event=self.event, name="Early Bird", position=0, starts_at=now - timedelta(days=1))
+        self.p1 = PricePhase.objects.create(event=self.event, name="Phase 1", position=1, starts_at=None)
+        self.p2 = PricePhase.objects.create(event=self.event, name="Phase 2", position=2, starts_at=now + timedelta(days=8))
+        self.gold_eb = PhasePrice.objects.create(phase=self.eb, ticket_type=self.gold, price=Decimal("500"), quantity=20)
+        self.gold_p1 = PhasePrice.objects.create(phase=self.p1, ticket_type=self.gold, price=Decimal("700"), quantity=30)
+        PhasePrice.objects.create(phase=self.p2, ticket_type=self.gold, price=Decimal("900"))
+        self.vip_eb = PhasePrice.objects.create(phase=self.eb, ticket_type=self.vip, price=Decimal("1500"), quantity=2)
+        PhasePrice.objects.create(phase=self.p1, ticket_type=self.vip, price=Decimal("2000"), quantity=2)
+        PhasePrice.objects.create(phase=self.p2, ticket_type=self.vip, price=Decimal("2500"))
+
+    def gold_now(self):
+        return TicketType.objects.get(pk=self.gold.pk)
+
+    def buy(self, tt, qty):
+        from .services import build_lines
+        tt = TicketType.objects.get(pk=tt.pk)
+        with self.captureOnCommitCallbacks(execute=True):   # seat alerts run after the order commits
+            return create_order(lines=build_lines([(tt, qty)]), name="A", phone="9800000000", email="a@x.com")
+
+    def test_early_bird_sell_out_starts_phase_1_immediately(self):
+        self.assertEqual(self.gold_now().current_price, Decimal("500"))
+        order = self.buy(self.gold, 10)
+        self.assertEqual(order.items.get().phase_price_id, self.gold_eb.pk)
+        self.buy(self.gold, 10)                                  # last Early Bird seats
+        gold = self.gold_now()
+        self.assertEqual(gold.current_price, Decimal("700"))     # Phase 1, though it has no date
+        self.assertEqual(gold.active_phase_price.phase.name, "Phase 1")
+        self.assertEqual(gold.available_now, 30)
+        self.assertEqual(gold.limit, 80)
+
+    def test_each_ticket_type_moves_on_by_itself(self):
+        self.buy(self.vip, 2)                                    # VIP Early Bird sold out
+        self.assertEqual(TicketType.objects.get(pk=self.vip.pk).current_price, Decimal("2000"))
+        self.assertEqual(self.gold_now().current_price, Decimal("500"))  # Gold still Early Bird
+        self.assertEqual(Event.objects.get(pk=self.event.pk).current_phase.name, "Early Bird")
+
+    def test_cannot_buy_more_than_left_in_phase(self):
+        from .services import OrderError, build_lines
+        self.buy(self.gold, 17)
+        with self.assertRaisesMessage(OrderError, "Only 3 'Gold' tickets are left at the Early Bird price"):
+            build_lines([(self.gold_now(), 5)])
+        self.buy(self.gold, 3)                                   # exactly what is left works
+
+    def test_price_change_during_checkout_is_caught(self):
+        from .services import OrderError, build_lines
+        stale = build_lines([(self.gold_now(), 2)])              # customer saw Rs 500
+        self.buy(self.gold, 20)                                  # meanwhile Early Bird sold out
+        with self.assertRaisesMessage(OrderError, "just changed to Rs 700"):
+            create_order(lines=stale, name="B", phone="9800000000", email="b@x.com")
+        self.assertEqual(self.gold_now().limit, 80)              # nothing was taken
+
+    def test_abandoned_checkout_returns_seats_while_phase_still_selling(self):
+        from .services import release_hold
+        order = self.buy(self.gold, 5)
+        release_hold(order)
+        self.gold_eb.refresh_from_db()
+        self.assertEqual(self.gold_eb.taken, 0)
+        self.assertEqual(self.gold_now().available_now, 20)
+
+    def test_sold_out_phase_does_not_reopen_when_a_hold_expires(self):
+        from .services import release_hold
+        abandoned = self.buy(self.gold, 5)
+        self.buy(self.gold, 15)                                  # Early Bird now sold out -> Phase 1
+        release_hold(abandoned)
+        self.gold_eb.refresh_from_db()
+        self.assertEqual(self.gold_eb.taken, 20)
+        gold = self.gold_now()
+        self.assertEqual(gold.current_price, Decimal("700"))     # stays on Phase 1
+        self.assertEqual(gold.limit, 85)                         # the 5 seats went back to the ticket
+
+    def test_paid_order_keeps_its_price_and_counts_phase_seats(self):
+        order = self.buy(self.gold, 4)
+        result, tickets = finalize_order(order.pk, "TX9", {"ok": True}, payment_method="khalti")
+        self.assertEqual(result, "ok")
+        self.assertEqual({t.price_paid for t in tickets}, {Decimal("500")})
+        self.gold_eb.refresh_from_db()
+        self.assertEqual(self.gold_eb.taken, 4)
+
+    def test_all_phases_sold_out_means_sold_out(self):
+        from .services import OrderError, build_lines
+        self.PhasePrice.objects.filter(phase=self.p2, ticket_type=self.vip).update(quantity=1)
+        self.buy(self.vip, 2); self.buy(self.vip, 2); self.buy(self.vip, 1)
+        vip = TicketType.objects.get(pk=self.vip.pk)
+        self.assertTrue(vip.phases_sold_out)
+        self.assertFalse(vip.is_on_sale)
+        with self.assertRaises(OrderError):
+            build_lines([(vip, 1)])
+
+    def test_organizer_gets_low_seat_and_sold_out_emails_once(self):
+        mail.outbox.clear()
+        self.buy(self.gold, 9)                                   # 11 left: no alert yet
+        self.assertEqual(mail.outbox, [])
+        self.buy(self.gold, 1)                                   # 10 left
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Only 10 Early Bird seats left", mail.outbox[0].subject)
+        self.assertIn("Phase 1 starts automatically at Rs 700", mail.outbox[0].body)
+        self.assertEqual(mail.outbox[0].to, ["org@example.com"])
+        self.buy(self.gold, 2)                                   # 8 left: no repeat
+        self.assertEqual(len(mail.outbox), 1)
+        self.buy(self.gold, 8)                                   # sold out
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertIn("Early Bird sold out", mail.outbox[1].subject)
+        self.assertIn("Phase 1 is now on sale at Rs 700", mail.outbox[1].body)
+        self.assertTrue(Notification.objects.filter(user=self.org.user, title__contains="Early Bird sold out").exists())
+
+    def test_ticket_type_low_seat_email(self):
+        mail.outbox.clear()
+        TicketType.objects.filter(pk=self.gold.pk).update(limit=12)
+        self.PhasePrice.objects.filter(ticket_type=self.gold).update(quantity=None)
+        self.buy(self.gold, 2)
+        self.assertTrue(any("Only 10 seats left: Gold" in m.subject for m in mail.outbox))
+
+    def test_event_page_shows_phase_and_seats_left(self):
+        self.buy(self.gold, 5)
+        page = self.client.get(self.event.get_absolute_url())
+        self.assertContains(page, "only 15 left at this price")
+        self.assertContains(page, "after sell-out")
+
+    # --- organizer form ----------------------------------------------------
+    def _post(self, grid, gold_limit="100"):
+        self.client.force_login(self.org.user)
+        start = timezone.localtime(timezone.now() + timedelta(days=20))
+        data = {
+            "name": "Rock Night", "category": self.cat.pk, "description": "x", "date": start.strftime(self.FMT),
+            "location": "Kathmandu", "city": "Kathmandu",
+            "tt-TOTAL_FORMS": "2", "tt-INITIAL_FORMS": "2", "tt-MIN_NUM_FORMS": "1", "tt-MAX_NUM_FORMS": "1000",
+            "tt-0-id": self.vip.pk, "tt-0-name": "VIP", "tt-0-price": "", "tt-0-limit": "5", "tt-0-max_per_order": "10",
+            "tt-0-active": "on",
+            "tt-1-id": self.gold.pk, "tt-1-name": "Gold", "tt-1-price": "", "tt-1-limit": gold_limit,
+            "tt-1-max_per_order": "10", "tt-1-active": "on", "save": "1",
+        }
+        data.update(grid)
+        return self.client.post(reverse("organizer_event_edit", args=[self.event.pk]), data)
+
+    def _grid(self, rows):
+        grid = {"ph-TOTAL": str(len(rows))}
+        for i, (name, starts, vip, vip_q, gold, gold_q) in enumerate(rows):
+            grid.update({f"ph-{i}-name": name, f"ph-{i}-starts": starts, f"ph-{i}-p-0": vip, f"ph-{i}-q-0": vip_q,
+                         f"ph-{i}-p-1": gold, f"ph-{i}-q-1": gold_q})
+        return grid
+
+    def test_organizer_adds_early_bird_seats_and_sold_count_is_kept(self):
+        self.buy(self.gold, 20)                                  # Early Bird sold out
+        self.assertEqual(self.gold_now().current_price, Decimal("700"))
+        eb_start = timezone.localtime(self.eb.starts_at).strftime(self.FMT)
+        p2_start = timezone.localtime(self.p2.starts_at).strftime(self.FMT)
+        r = self._post(self._grid([("Early Bird", eb_start, "1500", "2", "500", "30"),   # 20 -> 30 seats
+                                   ("Phase 1", "", "2000", "2", "700", "30"),
+                                   ("Phase 2", p2_start, "2500", "", "900", "")]), gold_limit="80")
+        self.assertEqual(r.status_code, 302, r.context and (r.context["phase_errors"], r.context["formset"].errors))
+        eb = self.PhasePrice.objects.get(phase__name="Early Bird", ticket_type=self.gold)
+        self.assertEqual((eb.quantity, eb.taken), (30, 20))
+        gold = self.gold_now()
+        self.assertEqual(gold.current_price, Decimal("500"))     # Early Bird open again with 10 seats
+        self.assertEqual(gold.available_now, 10)
+
+    def test_phase_without_date_needs_seats_in_the_phase_before(self):
+        now = timezone.localtime(timezone.now()).strftime(self.FMT)
+        r = self._post(self._grid([("Early Bird", now, "1500", "", "500", "20"),
+                                   ("Phase 1", "", "2000", "", "700", "")]))
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(any("no seat count for 'VIP'" in e for e in r.context["phase_errors"]))
+
+    def test_one_fixed_price_ticket_alongside_phases(self):
+        # Option A: VIP column left empty, VIP sold at the price on its card; Gold goes through phases
+        r = self._post(dict(self._grid([("Early Bird", "", "", "", "200", "20"),
+                                        ("Phase 1", "", "", "", "500", "30"),
+                                        ("Phase 2", "", "", "", "800", "")]), **{"tt-0-price": "2000"}))
+        self.assertEqual(r.status_code, 302, r.context and (r.context["phase_errors"], r.context["formset"].errors))
+        vip = TicketType.objects.get(pk=self.vip.pk)
+        self.assertEqual(vip.price, Decimal("2000"))
+        self.assertFalse(self.PhasePrice.objects.filter(ticket_type=vip).exists())
+        self.assertEqual(vip.current_price, Decimal("2000"))
+        self.assertTrue(vip.is_on_sale)
+        self.assertEqual(self.gold_now().current_price, Decimal("200"))
+        page = self.client.get(self.event.get_absolute_url())
+        self.assertContains(page, "Rs. 2,000")
+
+    def test_ticket_can_skip_early_bird(self):
+        # Option B: VIP has no Early Bird price, so its first phase (Phase 1, no date) is on sale at once
+        r = self._post(self._grid([("Early Bird", "", "", "", "200", "20"),
+                                   ("Phase 1", "", "2000", "2", "500", "30"),
+                                   ("Phase 2", "", "2500", "", "800", "")]))
+        self.assertEqual(r.status_code, 302, r.context and (r.context["phase_errors"], r.context["formset"].errors))
+        vip = TicketType.objects.get(pk=self.vip.pk)
+        self.assertEqual(vip.current_price, Decimal("2000"))
+        self.assertEqual(vip.available_now, 2)
+        self.assertFalse(self.PhasePrice.objects.filter(ticket_type=vip, phase__name="Early Bird").exists())
+        self.buy(self.vip, 2)
+        self.assertEqual(TicketType.objects.get(pk=self.vip.pk).current_price, Decimal("2500"))
+
+    def test_last_phase_always_sells_all_remaining_seats(self):
+        r = self._post(self._grid([("Early Bird", "", "1500", "2", "500", "20"),
+                                   ("Phase 1", "", "2000", "1", "700", "50")]))   # seats typed in last phase
+        self.assertEqual(r.status_code, 302, r.context and r.context["phase_errors"])
+        last = self.PhasePrice.objects.get(phase__name="Phase 1", ticket_type=self.gold)
+        self.assertIsNone(last.quantity)
+
+    def test_phase_seats_must_fit_seats_available(self):
+        now = timezone.localtime(timezone.now()).strftime(self.FMT)
+        r = self._post(self._grid([("Early Bird", now, "1500", "2", "500", "60"),
+                                   ("Phase 1", "", "2000", "2", "700", "60"),
+                                   ("Phase 2", "", "2500", "", "900", "")]), gold_limit="100")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(any("add up to 120" in e for e in r.context["phase_errors"]))

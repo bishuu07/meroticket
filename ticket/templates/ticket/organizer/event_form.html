@@ -114,21 +114,29 @@
     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
       <h6 class="fw-semibold mb-0">Price phases <span class="text-muted fw-normal small">(optional)</span></h6>
       <div class="d-flex gap-2 flex-wrap">
-        <button type="button" class="btn btn-sm btn-primary" id="ph-quick"><i class="bi bi-magic"></i> Early Bird → Phase 1 → Phase 2 → Door Sale</button>
+        <button type="button" class="btn btn-sm btn-primary" id="ph-quick-seats" title="Each phase opens when the one before it sells out"><i class="bi bi-people"></i> By seats: Early Bird → Phase 1 → Phase 2</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="ph-quick" title="Each phase opens on its date"><i class="bi bi-calendar-event"></i> By dates: Early Bird → … → Door Sale</button>
         <button type="button" class="btn btn-sm btn-outline-dark" id="ph-add"><i class="bi bi-plus"></i> Add phase</button>
       </div>
     </div>
-    <p class="small text-muted mb-3">Each phase starts on its date and runs until the next phase starts. Before the first date, the first phase's price is used.
-      All phases share the same seats. Leave this empty to use the normal price on each ticket.</p>
+    <p class="small text-muted mb-2">Phases run from top to bottom. Each ticket type moves to its next phase on its own, as soon as
+      <b>its seats in this phase sell out</b> or <b>the next phase's start date arrives</b>, whichever comes first.
+      Before the first date, the first phase's price is used. Leave this empty to use the normal price on each ticket.</p>
+    <ul class="small text-muted mb-3 ps-3">
+      <li><b>Seats</b> (under each price): how many sell at that price. You can raise it any time to sell more at that price. A ticket's <b>last phase</b> always sells all its remaining seats.</li>
+      <li><b>Starts on</b> empty: that phase starts only when the phase above it sells out.</li>
+      <li><b>Price</b> empty: that ticket type skips the phase. Leave a ticket's whole column empty to sell it at one fixed price (set on its ticket card above), on sale from the start.</li>
+      <li>We email you when a phase or ticket type is down to its last {{ seat_alert_threshold|default:10 }} seats, and when a phase sells out.</li>
+    </ul>
     {% if phase_errors %}<div class="alert alert-danger small py-2 mb-3"><ul class="mb-0 ps-3">{% for e in phase_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
     <input type="hidden" name="ph-TOTAL" id="ph-total" value="0">
     <div class="table-responsive" id="ph-wrap" hidden>
       <table class="table table-sm align-middle phase-grid mb-0">
-        <thead><tr id="ph-head"><th class="ph-name">Phase</th><th class="ph-start">Starts on</th><th class="ph-del"></th></tr></thead>
+        <thead><tr id="ph-head"><th class="ph-name">Phase</th><th class="ph-start">Starts on <span class="text-muted fw-normal text-lowercase">(optional)</span></th><th class="ph-del"></th></tr></thead>
         <tbody id="ph-body"></tbody>
       </table>
     </div>
-    <div id="ph-empty" class="small text-muted"><i class="bi bi-tags me-1"></i>No price phases. Click the yellow button to add Early Bird, Phase 1, Phase 2 and Door Sale in one go.</div>
+    <div id="ph-empty" class="small text-muted"><i class="bi bi-tags me-1"></i>No price phases. Use <b>By seats</b> (next price starts when the seats sell out) or <b>By dates</b> to add them in one go.</div>
   </div>
 
   <div class="d-flex gap-2 flex-wrap">
@@ -221,13 +229,17 @@
       return { k: nameInput.name.split("-")[1], name: nameInput.value.trim(), deleted: !!(del && del.checked) };
     });
   }
-  function priceCell(row, k, value) {
+  function priceCell(row, k, value, seats, taken) {
     const td = document.createElement("td");
     td.dataset.k = k;
     td.className = "ph-price";
     td.innerHTML = '<div class="input-group input-group-sm"><span class="input-group-text">Rs</span>' +
-      '<input type="number" min="0" step="0.01" class="form-control" name="ph-' + row + '-p-' + k + '"></div>';
-    td.querySelector("input").value = value || "";
+      '<input type="number" min="0" step="0.01" class="form-control ph-p" name="ph-' + row + '-p-' + k + '" placeholder="Price"></div>' +
+      '<div class="input-group input-group-sm mt-1"><span class="input-group-text">Seats</span>' +
+      '<input type="number" min="1" step="1" class="form-control ph-q" name="ph-' + row + '-q-' + k + '" placeholder="Seats"></div>' +
+      (taken ? '<div class="ph-taken">' + taken + ' sold / held</div>' : '');
+    td.querySelector(".ph-p").value = value || "";
+    td.querySelector(".ph-q").value = seats || "";
     return td;
   }
   function syncColumns() {
@@ -239,7 +251,7 @@
         th.className = "ph-price";
         head.insertBefore(th, head.querySelector(".ph-del"));
         body.querySelectorAll("tr").forEach(function (tr) {
-          tr.insertBefore(priceCell(tr.dataset.row, c.k, ""), tr.querySelector(".ph-del"));
+          tr.insertBefore(priceCell(tr.dataset.row, c.k, "", "", 0), tr.querySelector(".ph-del"));
         });
       }
       th.textContent = c.name || ("Ticket " + (n + 1));
@@ -249,6 +261,26 @@
     wrap.hidden = !on;
     empty.hidden = on;
     ttForms.classList.toggle("phases-on", on);
+    syncCells();
+  }
+
+  // Seats only matter where the ticket has a price, and never in its last phase (= all remaining).
+  // A ticket with no phase prices keeps the price on its own card.
+  function syncCells() {
+    cards().forEach(function (c) {
+      const cells = Array.from(body.querySelectorAll('td.ph-price[data-k="' + c.k + '"]'));
+      const priced = cells.filter(function (td) { return td.querySelector(".ph-p").value.trim() !== ""; });
+      const last = priced[priced.length - 1];
+      cells.forEach(function (td) {
+        const q = td.querySelector(".ph-q");
+        const hasPrice = td.querySelector(".ph-p").value.trim() !== "";
+        q.disabled = !hasPrice || td === last;
+        q.placeholder = !hasPrice ? "Skips phase" : (td === last ? "All remaining" : "Seats");
+        td.classList.toggle("ph-skip", !hasPrice);
+      });
+      const card = ttForms.querySelector('input[name="tt-' + c.k + '-name"]').closest(".tt-edit");
+      if (card) card.classList.toggle("in-phases", priced.length > 0);
+    });
   }
 
   // ---- phase rows -----------------------------------------------------------
@@ -265,7 +297,8 @@
     tr.querySelector('[name$="-name"]').value = data.name || "";
     tr.querySelector('[name$="-starts"]').value = data.starts || "";
     cards().forEach(function (c) {
-      tr.insertBefore(priceCell(i, c.k, (data.prices || {})[c.k]), tr.querySelector(".ph-del"));
+      tr.insertBefore(priceCell(i, c.k, (data.prices || {})[c.k], (data.seats || {})[c.k], (data.taken || {})[c.k]),
+                      tr.querySelector(".ph-del"));
     });
     tr.querySelector(".ph-del button").addEventListener("click", function () { tr.remove(); syncColumns(); });
     body.appendChild(tr);
@@ -309,10 +342,20 @@
       addRow({ name: name, starts: dates[n], prices: n === 3 ? base : {} });
     });
     if (!dateVal) alert("Set the event start date first to fill the phase dates automatically. You can also type them yourself.");
-    const first = body.querySelector(".ph-price input");
+    const first = body.querySelector(".ph-price .ph-p");
     if (first) first.focus();
   });
   document.getElementById("ph-add").addEventListener("click", function () { addRow(); });
+  body.addEventListener("input", function (e) { if (e.target.classList.contains("ph-p")) syncCells(); });
+
+  // ---- one click: by seats (no dates) -----------------------------------------
+  document.getElementById("ph-quick-seats").addEventListener("click", function () {
+    if (body.children.length && !confirm("Replace the current price phases?")) return;
+    body.innerHTML = "";
+    ["Early Bird", "Phase 1", "Phase 2"].forEach(function (name) { addRow({ name: name, starts: "" }); });
+    const first = body.querySelector(".ph-price .ph-p");
+    if (first) first.focus();
+  });
 
   // ---- ticket type cards ----------------------------------------------------
   document.getElementById("add-tt").addEventListener("click", function () {

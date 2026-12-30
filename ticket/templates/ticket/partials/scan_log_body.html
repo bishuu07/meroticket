@@ -41,6 +41,7 @@ Needs: stats, by_event, scans, when, and base_url (the page URL without ?when=).
               {% elif s.result == 'expired' %}<span class="tag tag-danger">Expired</span>
               {% elif s.result == 'cancelled' %}<span class="tag tag-danger">Cancelled</span>
               {% elif s.result == 'not_paid' %}<span class="tag tag-danger">Not paid</span>
+              {% elif s.result == 'wrong_gate' %}<span class="tag">Wrong gate</span>
               {% else %}<span class="tag tag-danger">{{ s.result }}</span>{% endif %}</td>
         </tr>
       {% empty %}<tr><td colspan="4" class="text-center text-muted py-4">No scans {% if when == 'today' %}today{% else %}yet{% endif %}.</td></tr>{% endfor %}

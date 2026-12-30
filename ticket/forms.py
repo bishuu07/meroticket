@@ -259,7 +259,7 @@ class TicketTypeForm(forms.ModelForm):
     class Meta:
         model = TicketType
         fields = ["name", "description", "price", "early_bird_price", "early_bird_until",
-                  "limit", "max_per_order", "valid_from", "valid_until", "active"]
+                  "limit", "max_per_order", "valid_from", "valid_until", "active", "badge_color"]
         labels = {"limit": "Seats available"}
         widgets = {
             "valid_from": DateTimeInput(),
@@ -410,6 +410,28 @@ class _GateEventsMixin:
         f = self.fields["events"]
         f.queryset = Event.objects.filter(organizer=organizer).exclude(status="cancelled").order_by("-date")
         f.label_from_instance = lambda e: f"{e.name} ({e.date:%d %b %Y})"
+        t = self.fields["ticket_types"]
+        t.queryset = (TicketType.objects.filter(event__in=f.queryset).select_related("event")
+                      .order_by("-event__date", "event_id", "price"))
+        t.label_from_instance = lambda tt: tt.name
+
+    def ticket_type_groups(self):
+        """[(event, [(checkbox, ticket_type), ...]), ...] for the template."""
+        groups = {}
+        for cb in self["ticket_types"]:
+            tt = cb.data["value"].instance
+            groups.setdefault(tt.event, []).append((cb, tt))
+        return list(groups.items())
+
+    def clean(self):
+        data = super().clean()
+        events, types = data.get("events"), data.get("ticket_types")
+        if events and types:
+            stray = [t for t in types if t.event not in events]
+            if stray:
+                self.add_error("ticket_types", "These ticket types are for events this person cannot scan: "
+                               + ", ".join(f"{t.event.name} – {t.name}" for t in stray))
+        return data
 
 
 class GateStaffCreateForm(_GateEventsMixin, forms.Form):
@@ -420,6 +442,11 @@ class GateStaffCreateForm(_GateEventsMixin, forms.Form):
     events = forms.ModelMultipleChoiceField(queryset=Event.objects.none(), required=False,
                                             widget=forms.CheckboxSelectMultiple,
                                             label="Events they can scan", help_text="Leave all unticked for all your events.")
+    ticket_types = forms.ModelMultipleChoiceField(
+        queryset=TicketType.objects.none(), required=False, widget=forms.CheckboxSelectMultiple,
+        label="Ticket types they can admit (gate rules)",
+        help_text="E.g. tick only VIP for the VIP gate. Other ticket types are then shown as "
+                  "“Wrong gate”. Leave an event's types all unticked to admit every type for it.")
 
     def __init__(self, *args, organizer=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -455,6 +482,7 @@ class GateStaffCreateForm(_GateEventsMixin, forms.Form):
                                         first_name=first[:150], last_name=last[:150])
         gs = GateStaff.objects.create(user=user, organizer=self.organizer)
         gs.events.set(d["events"])
+        gs.ticket_types.set(d["ticket_types"])
         return gs
 
 
@@ -463,12 +491,17 @@ class GateStaffEditForm(_GateEventsMixin, forms.Form):
     events = forms.ModelMultipleChoiceField(queryset=Event.objects.none(), required=False,
                                             widget=forms.CheckboxSelectMultiple,
                                             label="Events they can scan", help_text="Leave all unticked for all your events.")
+    ticket_types = forms.ModelMultipleChoiceField(
+        queryset=TicketType.objects.none(), required=False, widget=forms.CheckboxSelectMultiple,
+        label="Ticket types they can admit (gate rules)",
+        help_text="E.g. tick only VIP for the VIP gate. Other ticket types are then shown as "
+                  "“Wrong gate”. Leave an event's types all unticked to admit every type for it.")
     active = forms.BooleanField(required=False, label="Active (can log in and scan)")
 
     def __init__(self, *args, gate_staff=None, **kwargs):
         self.gate_staff = gate_staff
         kwargs.setdefault("initial", {"full_name": gate_staff.display_name, "events": gate_staff.events.all(),
-                                      "active": gate_staff.active})
+                                      "ticket_types": gate_staff.ticket_types.all(), "active": gate_staff.active})
         super().__init__(*args, **kwargs)
         self._setup_events(gate_staff.organizer)
 
@@ -482,6 +515,7 @@ class GateStaffEditForm(_GateEventsMixin, forms.Form):
         gs.active = d["active"]
         gs.save(update_fields=["active"])
         gs.events.set(d["events"])
+        gs.ticket_types.set(d["ticket_types"])
         return gs
 
 

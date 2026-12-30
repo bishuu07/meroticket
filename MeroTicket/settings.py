@@ -138,6 +138,13 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            # Concurrent checkouts: wait for the write lock instead of failing with
+            # "database is locked"; WAL lets pages keep reading while a payment is written.
+            "OPTIONS": {
+                "timeout": 20,
+                "transaction_mode": "IMMEDIATE",
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+            },
         }
     }
 
@@ -237,7 +244,14 @@ else:
 EMAIL_HOST = env("EMAIL_HOST", "smtp.gmail.com")
 EMAIL_PORT = int(env("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+# A slow/blocked SMTP server must not hang the page a customer lands on after paying
+EMAIL_TIMEOUT = int(env("EMAIL_TIMEOUT", "15"))
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@meroticket.org")
+
+# Public address used in links inside organizer emails
+SITE_URL = env("SITE_URL", "https://meroticket.org")
+# Email the organizer when a ticket type or price phase is down to this many seats
+SEAT_ALERT_THRESHOLD = int(env("SEAT_ALERT_THRESHOLD", "10"))
 
 
 # ---------------------------------------------------------------------------

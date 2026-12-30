@@ -117,6 +117,7 @@
       if (d.status === "valid") { $("count-valid").textContent = +$("count-valid").textContent + 1; showOverlay("valid", "Entry allowed", d); }
       else if (d.status === "used") showOverlay("used", d.message || "Already used", d);
       else if (d.status === "too_early") showOverlay("too_early", "Too early", d);
+      else if (d.status === "wrong_gate") showOverlay("wrong_gate", d.message || "Wrong gate", d);
       else showOverlay("invalid", d.message || "Invalid ticket", d);
     } catch (e) {
       showOverlay("invalid", "No internet – try again");
@@ -125,9 +126,14 @@
 
   function showOverlay(status, title, d) {
     const icons = { checking: "bi-hourglass-split", valid: "bi-check-circle-fill", used: "bi-exclamation-triangle-fill",
-                    too_early: "bi-clock-fill", invalid: "bi-x-circle-fill" };
+                    too_early: "bi-clock-fill", invalid: "bi-x-circle-fill", wrong_gate: "bi-signpost-split-fill" };
     let extra = "";
-    if (d && d.event) extra += `<div class="ov-event">${esc(d.event)} · ${esc(d.type || "")}</div>`;
+    // Big ticket-type badge (VIP / General ...) so gate staff see the type at a glance
+    if (d && d.type_name) {
+      const color = /^[a-z]+$/.test(d.color || "") ? d.color : "gray";
+      extra += `<div class="ov-type ov-type-${color}">${esc(d.type_name)}${d.offline ? '<small>OFFLINE</small>' : ""}</div>`;
+    }
+    if (d && d.event) extra += `<div class="ov-event">${esc(d.event)}${d.type_name ? "" : " · " + esc(d.type || "")}</div>`;
     if (d && (d.holder || d.ticket_number)) extra += `<div>${esc(d.holder || "")}${d.holder && d.ticket_number ? " · " : ""}${esc(d.ticket_number || "")}</div>`;
     if (d && d.valid_from) extra += `<div>Valid from ${esc(d.valid_from)}</div>`;
     if (d && d.note) extra += `<div>${esc(d.note)}</div>`;

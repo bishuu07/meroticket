@@ -23,7 +23,8 @@ source "$VENV/bin/activate"
 
 mkdir -p backups
 if [ -f db.sqlite3 ]; then
-  cp db.sqlite3 "backups/db-$(date +%Y%m%d-%H%M%S).sqlite3"
+  # sqlite backup API (not cp): with WAL mode the newest orders may still be in db.sqlite3-wal
+  python -c "import sqlite3,sys; s=sqlite3.connect('db.sqlite3'); d=sqlite3.connect(sys.argv[1]); s.backup(d); d.close(); s.close()" \n    "backups/db-$(date +%Y%m%d-%H%M%S).sqlite3"
   ls -1t backups/db-*.sqlite3 | tail -n +21 | xargs -r rm --   # keep the last 20 backups
 fi
 

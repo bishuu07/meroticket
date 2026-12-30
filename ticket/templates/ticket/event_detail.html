@@ -77,10 +77,10 @@
       <!-- Ticket phase -->
       <div class="fw-bold mt-4 mb-2" style="color:#1f3b57">TICKET PHASE</div>
       <div class="phase-tabs">
-        {% for p in phases %}<div class="{% if p.state == 'Active' %}active{% endif %}"><b>{{ p.name }}</b><small>{{ p.state }}</small>{% if p.starts and p.state == 'Upcoming' %}<span class="when">from {{ p.starts|date:"M d" }}</span>{% endif %}</div>{% endfor %}
+        {% for p in phases %}<div class="{% if p.state == 'Active' %}active{% endif %}"><b>{{ p.name }}</b><small>{{ p.state }}</small>{% if p.state == 'Upcoming' %}{% if p.starts %}<span class="when">from {{ p.starts|date:"M d" }}</span>{% elif p.after_sellout %}<span class="when">after sell-out</span>{% endif %}{% endif %}</div>{% endfor %}
       </div>
       {% for p in phases %}{% if p.state == 'Active' and p.name != 'Regular price' %}
-        <div class="phase-note"><i class="bi bi-star me-1" style="color:#e8860c"></i><span class="hl">{{ p.name }} Tickets Are Available !!</span> &nbsp;<b>{% if p.name == 'Early Bird' %}Grab your tickets at the lowest price. Limited seats only.{% elif p.name == 'Door Sale' %}Last chance — buy now and walk straight in.{% else %}Book now before prices go up.{% endif %}</b>{% if next_phase %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Price changes on <b>{{ next_phase.starts_at|date:"M d, g:i A" }}</b> ({{ next_phase.name }}).</span>{% elif p.until %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Early-bird price ends on <b>{{ p.until|date:"M d, g:i A" }}</b>.</span>{% endif %}</div>
+        <div class="phase-note"><i class="bi bi-star me-1" style="color:#e8860c"></i><span class="hl">{{ p.name }} Tickets Are Available !!</span> &nbsp;<b>{% if p.name == 'Early Bird' %}Grab your tickets at the lowest price. Limited seats only.{% elif p.name == 'Door Sale' %}Last chance — buy now and walk straight in.{% else %}Book now before prices go up.{% endif %}</b>{% if next_phase %} <span class="d-block d-sm-inline mt-1 mt-sm-0">{% if next_phase.starts_at and phase_has_seats %}Price goes up when these seats sell out or on <b>{{ next_phase.starts_at|date:"M d, g:i A" }}</b>, whichever comes first ({{ next_phase.name }}).{% elif next_phase.starts_at %}Price changes on <b>{{ next_phase.starts_at|date:"M d, g:i A" }}</b> ({{ next_phase.name }}).{% else %}Price goes up to {{ next_phase.name }} when these seats sell out.{% endif %}</span>{% elif p.until %} <span class="d-block d-sm-inline mt-1 mt-sm-0">Early-bird price ends on <b>{{ p.until|date:"M d, g:i A" }}</b>.</span>{% endif %}</div>
       {% endif %}{% endfor %}
       {% endif %}
 
@@ -91,18 +91,18 @@
         <div class="tt-head"><span class="first">SELECT YOUR TICKETS</span><span>Price (NPR)</span><span class="text-center">Qty</span><span class="text-center">Sub-total</span></div>
         {% for t in ticket_types %}
         {% with c=forloop.counter0|mod:4 %}
-        <div class="tt-row2 tt-c{{ c }} {% if t.limit <= 0 %}tt-soldout{% endif %}">
+        <div class="tt-row2 tt-c{{ c }} {% if t.available_now <= 0 %}tt-soldout{% endif %}">
           <div class="d-flex align-items-center gap-3">
             <span class="ic"><i class="bi {% if c == 0 %}bi-ticket-perforated-fill{% elif c == 1 %}bi-star{% elif c == 2 %}bi-trophy-fill{% else %}bi-gem{% endif %}"></i></span>
             <div>
               <div class="nm">{{ t.name }}</div>
               <div class="sub">{{ t.description|default:"General Admission" }}</div>
-              <div class="left"><i class="bi bi-tag-fill"></i> {% if t.limit <= 0 %}Sold out{% else %}Available{% endif %}</div>
+              <div class="left"><i class="bi bi-tag-fill"></i> {% if t.available_now <= 0 %}Sold out{% else %}{% with pp=t.active_phase_price %}{% if pp %}{{ pp.phase.name }}{% if pp.seats_left is not None and pp.seats_left <= 20 %} · only {{ pp.seats_left }} left at this price{% endif %}{% else %}Available{% endif %}{% endwith %}{% endif %}</div>
             </div>
           </div>
           <div class="price">{{ t.current_price|rs }}{% if t.compare_price %}<br><small class="text-decoration-line-through" style="color:#9ca3af;font-weight:400">{{ t.compare_price|rs }}</small>{% endif %}</div>
           <div class="text-center">
-            {% if t.limit > 0 %}
+            {% if t.available_now > 0 %}
             <div class="qty-stepper">
               <button type="button" data-step="-1" aria-label="Less">−</button>
               <input type="number" name="qty_{{ t.pk }}" value="0" min="0" max="{{ t.max_purchasable }}" data-price="{{ t.current_price|stringformat:'s' }}" data-id="{{ t.pk }}" aria-label="Quantity for {{ t.name }}">

@@ -14,7 +14,7 @@
         <tr>
           <td class="fw-semibold">{{ g.display_name }}</td>
           <td class="small">{{ g.user.username }}</td>
-          <td class="small">{% for e in g.events.all %}{{ e.name }}{% if not forloop.last %}, {% endif %}{% empty %}All my events{% endfor %}</td>
+          <td class="small">{% for e in g.events.all %}{{ e.name }}{% if not forloop.last %}, {% endif %}{% empty %}All my events{% endfor %}{% if g.ticket_types.all %}<br><span class="text-muted">Only: {% for t in g.ticket_types.all %}{{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</td>
           <td><span class="text-success fw-semibold">{{ g.today_admitted }}</span> <small class="text-muted">admitted · {{ g.today_total }} scans</small></td>
           <td>{{ g.all_admitted }}</td>
           <td>{% if g.active %}<span class="tag tag-success">Active</span>{% else %}<span class="tag tag-muted">Deactivated</span>{% endif %}</td>
@@ -41,6 +41,7 @@
         <div class="form-text">{{ form.events.help_text }}</div>
         {{ form.events.errors }}
       </div>
+      <div class="col-12">{% include "ticket/organizer/_gate_types.html" with form=form %}</div>
     </div>
     <button class="btn btn-primary mt-3"><i class="bi bi-person-plus me-1"></i> Create login</button>
   </form>

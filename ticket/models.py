@@ -265,25 +265,40 @@ class Event(models.Model):
         return list(self.price_phases.all())
 
     @property
-    def current_phase(self):
-        """The phase that started most recently; before the first start date, the first phase."""
+    def date_phase(self):
+        """Phase chosen by dates alone: the last one whose start date has passed, else the first."""
         phases = self.phase_list
         if not phases:
             return None
         now = timezone.now()
         current = phases[0]
         for phase in phases:
-            if phase.starts_at <= now:
+            if phase.starts_at and phase.starts_at <= now:
                 current = phase
         return current
+
+    @cached_property
+    def current_phase(self):
+        """The earliest phase still selling for any ticket type. Each ticket type moves on by itself
+        (when its phase seats sell out or the next phase's date arrives), so this is what the page
+        headline shows; each ticket row shows its own phase."""
+        phases = self.phase_list
+        if not phases:
+            return None
+        order = {p.pk: n for n, p in enumerate(phases)}
+        active = [order[tt.active_phase_price.phase_id] for tt in self.ticket_types.all()
+                  if tt.active and tt.active_phase_price is not None
+                  and tt.active_phase_price.phase_id in order]
+        return phases[min(active)] if active else self.date_phase
 
     @property
     def next_phase(self):
         current = self.current_phase
         if current is None:
             return None
-        later = [p for p in self.phase_list if p.starts_at > current.starts_at]
-        return later[0] if later else None
+        phases = self.phase_list
+        idx = next((n for n, p in enumerate(phases) if p.pk == current.pk), None)
+        return phases[idx + 1] if idx is not None and idx + 1 < len(phases) else None
 
     @property
     def min_price(self):
@@ -342,10 +357,18 @@ class TicketType(models.Model):
     offline_issued = models.PositiveIntegerField(default=0, editable=False)
     max_per_order = models.PositiveIntegerField(default=10)
     active = models.BooleanField(default=True, help_text="Show on frontend")
+    # Colour of the big ticket-type badge on the gate scanner ("" = picked from the name)
+    BADGE_COLORS = [("", "Automatic"), ("gold", "Gold"), ("blue", "Blue"), ("green", "Green"),
+                    ("purple", "Purple"), ("red", "Red"), ("orange", "Orange"), ("pink", "Pink"),
+                    ("teal", "Teal"), ("gray", "Gray")]
+    badge_color = models.CharField("Scanner colour", max_length=10, choices=BADGE_COLORS, blank=True, default="",
+                                   help_text="Colour of the ticket-type badge gate staff see when they scan.")
 
     # Entry validity window (checked by the QR scanner)
     valid_from = models.DateTimeField()
     valid_until = models.DateTimeField()
+    # "Only a few seats left" email to the organizer was sent (reset when seats are added)
+    low_alert_sent = models.BooleanField(default=False, editable=False)
 
     class Meta:
         ordering = ["price"]
@@ -356,6 +379,23 @@ class TicketType(models.Model):
     @property
     def remaining(self):
         return self.limit
+
+    _PREMIUM_WORDS = ("vvip", "vip", "premium", "platinum", "gold", "backstage", "fan pit", "fanpit")
+    _GENERAL_WORDS = ("general", "regular", "standard", "normal")
+    _AUTO_COLORS = ("green", "purple", "orange", "pink", "teal")
+
+    @property
+    def scanner_color(self):
+        """Badge colour on the gate scanner: the organizer's choice, else guessed from the name
+        (VIP-like = gold, general = blue, anything else a stable colour from the name)."""
+        if self.badge_color:
+            return self.badge_color
+        n = (self.name or "").lower()
+        if any(w in n for w in self._PREMIUM_WORDS):
+            return "gold"
+        if any(w in n for w in self._GENERAL_WORDS):
+            return "blue"
+        return self._AUTO_COLORS[sum(map(ord, n)) % len(self._AUTO_COLORS)]
 
     @property
     def total_quantity(self):
@@ -370,12 +410,65 @@ class TicketType(models.Model):
         )
 
     @cached_property
-    def phase_price(self):
-        """Price for the event's active price phase, or None when the event has no phases."""
-        phase = self.event.current_phase
-        if phase is None:
+    def phase_rows(self):
+        """This ticket type's row in every price phase, in phase order."""
+        if not self.pk:
+            return []
+        return list(PhasePrice.objects.filter(ticket_type=self).select_related("phase")
+                    .order_by("phase__position", "phase__starts_at", "phase__id"))
+
+    @cached_property
+    def active_phase_price(self):
+        """The PhasePrice this ticket type is selling at right now, or None.
+
+        Start from the phase whose date has arrived (before the first date: the first phase), then
+        skip phases whose own seats are used up - so when Early Bird sells out, Phase 1 starts at
+        once, without waiting for its date. None when there are no phases, or when every
+        remaining phase is sold out (see `phases_sold_out`)."""
+        rows = self.phase_rows
+        if not rows:
             return None
-        return PhasePrice.objects.filter(phase=phase, ticket_type=self).values_list("price", flat=True).first()
+        now = timezone.now()
+        start = 0
+        for n, pp in enumerate(rows):
+            if pp.phase.starts_at and pp.phase.starts_at <= now:
+                start = n
+        for pp in rows[start:]:
+            if not pp.is_sold_out:
+                return pp
+        return None
+
+    @property
+    def phases_sold_out(self):
+        return bool(self.phase_rows) and self.active_phase_price is None
+
+    @cached_property
+    def phase_price(self):
+        """Price for the active price phase, or None when the event has no phases."""
+        pp = self.active_phase_price
+        if pp is not None:
+            return pp.price
+        if self.phase_rows:
+            return self.phase_rows[-1].price  # everything sold out: show the last price
+        return None
+
+    @property
+    def phase_seats_left(self):
+        """Seats left in the active phase (None = that phase has no seat count of its own)."""
+        pp = self.active_phase_price
+        return pp.seats_left if pp is not None else None
+
+    @property
+    def available_now(self):
+        """How many can be bought right now: overall seats, capped by the active phase's seats."""
+        if self.phases_sold_out:
+            return 0
+        left = self.phase_seats_left
+        return self.limit if left is None else min(self.limit, left)
+
+    def clear_phase_cache(self):
+        for attr in ("phase_rows", "active_phase_price", "phase_price"):
+            self.__dict__.pop(attr, None)
 
     @property
     def current_price(self):
@@ -391,22 +484,27 @@ class TicketType(models.Model):
 
     @property
     def max_purchasable(self):
-        return min(self.limit, self.max_per_order)
+        return min(self.available_now, self.max_per_order)
 
     @property
     def is_on_sale(self):
-        return self.active and self.limit > 0 and self.event.is_bookable
+        return self.active and self.available_now > 0 and self.event.is_bookable
 
 
 class PricePhase(models.Model):
     """A sales phase of an event, e.g. Early Bird -> Phase 1 -> Phase 2 -> Door Sale.
-    A phase is active from `starts_at` until the next phase starts."""
+
+    Phases run in `position` order. For each ticket type, a phase ends when the next phase's start
+    date arrives OR when this phase's own seats for that ticket type sell out - whichever comes
+    first. A phase with no start date starts only when the one before it sells out."""
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="price_phases")
     name = models.CharField(max_length=50)
-    starts_at = models.DateTimeField("Starts on")
+    position = models.PositiveIntegerField(default=0)
+    starts_at = models.DateTimeField("Starts on", null=True, blank=True,
+                                     help_text="Empty: starts when the previous phase sells out.")
 
     class Meta:
-        ordering = ["starts_at", "id"]
+        ordering = ["position", "starts_at", "id"]
 
     def __str__(self):
         return f"{self.event.name} – {self.name}"
@@ -416,9 +514,24 @@ class PhasePrice(models.Model):
     phase = models.ForeignKey(PricePhase, on_delete=models.CASCADE, related_name="prices")
     ticket_type = models.ForeignKey(TicketType, on_delete=models.CASCADE, related_name="phase_prices")
     price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    # Seats sold at this phase's price; empty = no cap of its own (limited only by the ticket's seats)
+    quantity = models.PositiveIntegerField("Seats in this phase", null=True, blank=True)
+    # Seats taken in this phase: paid + held in unpaid checkouts. Seats of an unpaid checkout come
+    # back to the phase only while the phase is still selling - a phase never re-opens by itself.
+    taken = models.PositiveIntegerField(default=0)
+    low_alert_sent = models.BooleanField(default=False)
+    soldout_alert_sent = models.BooleanField(default=False)
 
     class Meta:
         unique_together = ("phase", "ticket_type")
+
+    @property
+    def seats_left(self):
+        return None if self.quantity is None else max(self.quantity - self.taken, 0)
+
+    @property
+    def is_sold_out(self):
+        return self.quantity is not None and self.taken >= self.quantity
 
     def __str__(self):
         return f"{self.phase.name} – {self.ticket_type.name}: {self.price}"
@@ -744,6 +857,8 @@ class OrderItem(models.Model):
     ticket_type = models.ForeignKey(TicketType, on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    phase_price = models.ForeignKey("PhasePrice", on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="order_items")
 
     @property
     def amount(self):
@@ -935,6 +1050,9 @@ class GateStaff(models.Model):
     organizer = models.ForeignKey("Organizer", on_delete=models.CASCADE, related_name="gate_staff")
     events = models.ManyToManyField("Event", blank=True, related_name="gate_staff",
                                     help_text="Leave empty to allow all of the organizer's events.")
+    # Gate rules: e.g. the VIP gate admits only VIP tickets. Empty = every ticket type.
+    ticket_types = models.ManyToManyField("TicketType", blank=True, related_name="gate_staff",
+                                          help_text="Leave empty to admit every ticket type.")
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -954,6 +1072,12 @@ class GateStaff(models.Model):
             return False
         assigned = self.events.all()
         return not assigned.exists() or assigned.filter(pk=event.pk).exists()
+
+    def can_admit_ticket_type(self, ticket_type):
+        """Gate rule. Types are chosen per event, so an event with none of its types ticked
+        is not restricted at this gate (only events where the organizer picked types are)."""
+        allowed = self.ticket_types.filter(event_id=ticket_type.event_id)
+        return not allowed.exists() or allowed.filter(pk=ticket_type.pk).exists()
 
 
 class ScanLog(models.Model):

@@ -1,0 +1,10 @@
+{# Gate rules: ticket types this gate staff may admit, grouped by event. Expects `form`. #}
+<label class="form-label mt-2">{{ form.ticket_types.label }}</label>
+{% for event, items in form.ticket_type_groups %}
+  <div class="gate-type-group">
+    <div class="small fw-semibold mb-1">{{ event.name }} <span class="text-muted fw-normal">({{ event.date|date:"d M Y" }})</span></div>
+    <div class="gate-events">{% for cb, tt in items %}<label class="form-check">{{ cb.tag }} <span class="form-check-label"><span class="type-dot ov-type-{{ tt.scanner_color }}"></span>{{ tt.name }}</span></label>{% endfor %}</div>
+  </div>
+{% empty %}<small class="text-muted d-block">Your events have no ticket types yet.</small>{% endfor %}
+<div class="form-text">{{ form.ticket_types.help_text }}</div>
+{{ form.ticket_types.errors }}

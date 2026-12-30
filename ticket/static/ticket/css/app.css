@@ -99,15 +99,17 @@ a:hover { color: #ffd060; }
 .tt-edit .tt-hint { font-weight: 400; color: var(--mt-ink-muted); }
 .tt-edit .tt-phase-note { display: none; }
 .tt-edit .tt-phase-note > div { background: #fff4d1; border: 1px solid #ffe08a; color: var(--mt-ink); border-radius: 6px; padding: 8px 10px; margin-top: 1.6rem; }
-.phases-on .tt-price-col { display: none; }
-.phases-on .tt-phase-note { display: block; }
+.phases-on .tt-edit.in-phases .tt-price-col { display: none; }
+.phases-on .tt-edit.in-phases .tt-phase-note { display: block; }
+.phase-grid td.ph-skip .ph-p { background: #fafafa; }
 /* Price phases grid (organizer event form) */
 .phase-grid { --bs-table-bg: transparent; min-width: 560px; }
 .phase-grid th { font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--mt-muted); font-weight: 700; border-bottom-color: var(--mt-line); white-space: nowrap; }
 .phase-grid td { border-bottom-color: var(--mt-line); padding-top: 8px; padding-bottom: 8px; }
 .phase-grid .ph-name { width: 170px; }
 .phase-grid .ph-start { width: 210px; }
-.phase-grid .ph-price { min-width: 130px; }
+.phase-grid .ph-price { min-width: 150px; }
+.phase-grid .ph-taken { font-size: .72rem; color: var(--mt-muted); margin-top: 3px; }
 .phase-grid .ph-del { width: 36px; }
 .tt-edit .errorlist { color: var(--mt-danger); font-size: .78rem; padding-left: 1rem; margin: 4px 0 0; }
 .form-check-input { background-color: var(--mt-card-2); border-color: rgba(255,255,255,.35); }
@@ -721,6 +723,22 @@ a:hover { color: #ffd060; }
 .scan-overlay .ov-title { font-size: clamp(1.8rem, 7vw, 2.6rem); font-weight: 800; margin-top: 10px; }
 .scan-overlay .ov-extra { font-size: 1.05rem; margin-top: 12px; opacity: .95; line-height: 1.5; }
 .scan-overlay .ov-event { font-weight: 700; }
+.scan-overlay.wrong_gate { background: #7e22ce; }
+/* Ticket-type badge on the scan result (colour set per ticket type) */
+.scan-overlay .ov-type { display: inline-block; margin: 4px auto 10px; padding: 10px 28px; border-radius: 16px;
+  font-size: clamp(2rem, 9vw, 3.2rem); font-weight: 900; letter-spacing: .04em; text-transform: uppercase;
+  line-height: 1.1; color: #fff; border: 4px solid #fff; box-shadow: 0 6px 20px rgba(0,0,0,.28); max-width: 92vw;
+  overflow-wrap: anywhere; }
+.scan-overlay .ov-type small { display: block; font-size: .8rem; letter-spacing: .12em; opacity: .9; margin-top: 2px; }
+.ov-type-gold   { background: #b8860b; color: #fff; }
+.ov-type-blue   { background: #1d4ed8; }
+.ov-type-green  { background: #047857; }
+.ov-type-purple { background: #6d28d9; }
+.ov-type-red    { background: #b91c1c; }
+.ov-type-orange { background: #c2410c; }
+.ov-type-pink   { background: #be185d; }
+.ov-type-teal   { background: #0f766e; }
+.ov-type-gray   { background: #374151; }
 .scan-overlay .ov-tap { margin-top: 28px; font-size: .9rem; opacity: .85; border: 1px solid rgba(255,255,255,.6);
   border-radius: 999px; padding: 8px 18px; display: inline-block; }
 @keyframes scanIn { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
@@ -740,6 +758,8 @@ a:hover { color: #ffd060; }
 .gate-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; }
 .gate-events .form-check { margin: 0; display: flex; gap: 8px; align-items: center; }
 .gate-events .form-check input { margin: 0; flex-shrink: 0; }
+.gate-type-group { border: 1px solid rgba(0,0,0,.08); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+.type-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 /* Image upload size guides (organizer event form) */
 .img-size-hint { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; font-size: .78rem; color: var(--mt-muted);
   background: rgba(245,180,0,.07); border: 1px dashed rgba(245,180,0,.35); border-radius: 6px; padding: 7px 10px; line-height: 1.45; }

@@ -171,6 +171,7 @@ def event_detail(request, pk, slug=None):
         "event_day": local_day,
         "phases": _ticket_phases(event, ticket_types),
         "next_phase": event.next_phase,
+        "phase_has_seats": any(t.phase_seats_left is not None for t in ticket_types),
         "other_events": others,
         "in_wishlist": in_wishlist,
         "reviews": event.reviews.filter(approved=True).select_related("user")[:20],
@@ -193,7 +194,8 @@ def _ticket_phases(event, ticket_types):
                 state, passed = "Active", False
             else:
                 state = "Ended" if passed else "Upcoming"
-            out.append({"name": phase.name, "state": state, "starts": phase.starts_at})
+            out.append({"name": phase.name, "state": state, "starts": phase.starts_at,
+                        "after_sellout": not phase.starts_at})
         return out
     early = [t for t in ticket_types if t.early_bird_price is not None and t.early_bird_until]
     if not early:

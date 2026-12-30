@@ -19,7 +19,7 @@ from ..forms import (
 from ..models import Coupon, Event, EventImage, GateStaff, OfflineBatch, Organizer, Profile, Ticket, pct
 from ..services import (
     broadcast_to_attendees, cancel_event, finish_money, money_aggregates, money_totals, notify, offline_breakdown,
-    offline_breakdown_csv, offline_summary, event_settlement, event_report, reschedule_event,
+    offline_breakdown_csv, offline_summary, event_settlement, event_report, reschedule_event, reset_seat_alerts,
 )
 from .. import phases as price_phases
 
@@ -126,11 +126,19 @@ def _phase_post(request):
     return data, phases, errors, raw_rows
 
 
+def _phase_seat_errors(request, form, formset, phases, errors, event):
+    """Add the 'phase seats must fit in Seats available' check once the ticket forms are valid."""
+    if request.method == "POST" and not errors and form.is_valid() and formset.is_valid():
+        return price_phases.check_seats(phases, formset, event)
+    return errors
+
+
 @organizer_required
 def event_create(request):
     data, phases, phase_errors, raw_rows = _phase_post(request)
     form = EventForm(data, request.FILES or None)
     formset = TicketTypeFormSet(data, prefix="tt")
+    phase_errors = _phase_seat_errors(request, form, formset, phases, phase_errors, None)
     if request.method == "POST" and form.is_valid() and formset.is_valid() and not phase_errors:
         event = form.save(commit=False)
         event.organizer = request.organizer
@@ -139,6 +147,7 @@ def event_create(request):
         formset.instance = event
         formset.save()
         price_phases.save(event, phases, formset)
+        reset_seat_alerts(event.ticket_types.all())
         _save_gallery(request, event)
         messages.success(request, "Event submitted for approval." if event.status == Event.STATUS_PENDING
                          else "Draft saved.")
@@ -166,6 +175,7 @@ def event_edit(request, pk):
     has_sales = Ticket.objects.filter(ticket_type__event=event, payment_status="PAID").exists()
     form = EventForm(data, request.FILES or None, instance=event)
     formset = TicketTypeFormSet(data, instance=event, prefix="tt")
+    phase_errors = _phase_seat_errors(request, form, formset, phases, phase_errors, event)
     if request.method == "POST" and form.is_valid() and formset.is_valid() and not phase_errors:
         event = form.save(commit=False)
         if "submit" in request.POST and event.status in (Event.STATUS_DRAFT, Event.STATUS_REJECTED):
@@ -173,6 +183,7 @@ def event_edit(request, pk):
         event.save()
         formset.save()
         price_phases.save(event, phases, formset)
+        reset_seat_alerts(event.ticket_types.all())
         _save_gallery(request, event)
         msg = "Event saved." + (" Submitted for approval." if event.status == Event.STATUS_PENDING else "")
         if has_sales:
@@ -356,7 +367,7 @@ def gate_staff_list(request):
                                   f"go straight to the scanner.")
         return redirect("organizer_gate_staff")
     today = timezone.localdate()
-    staff = (GateStaff.objects.filter(organizer=org).select_related("user").prefetch_related("events")
+    staff = (GateStaff.objects.filter(organizer=org).select_related("user").prefetch_related("events", "ticket_types")
              .annotate(today_total=Count("user__scanlog", filter=Q(user__scanlog__scanned_at__date=today), distinct=True),
                        today_admitted=Count("user__scanlog", filter=Q(user__scanlog__scanned_at__date=today,
                                                                       user__scanlog__result="valid"), distinct=True),
