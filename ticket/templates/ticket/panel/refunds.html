@@ -66,7 +66,7 @@
         {% if r.status == 'paid' %}<div class="text-success">Paid {{ r.paid_amount|rs }} · {{ r.paid_at|date:"d M Y" }}<br>{{ r.get_paid_method_display }}{% if r.paid_reference %} · ref. {{ r.paid_reference }}{% endif %}{% if r.paid_by %} · by {{ r.paid_by.username }}{% endif %}</div>{% endif %}
       </div>
     </div>
-    <div class="small bg-light rounded px-2 py-1 mt-2"><i class="bi bi-wallet2 me-1"></i> Pay to: <strong>{{ r.get_payout_method_display|default:"not given" }}</strong>
+    <div class="small rounded px-2 py-1 mt-2" style="background:#f1f5f9;color:#111827"><i class="bi bi-wallet2 me-1"></i> Pay to: <strong>{{ r.get_payout_method_display|default:"not given" }}</strong>
       {% if r.account_name %} · {{ r.account_name }}{% endif %}{% if r.account_number %} · <code>{{ r.account_number }}</code>{% endif %}{% if r.bank_name %} · {{ r.bank_name }}{% endif %}</div>
     {% if r.admin_note %}<div class="small text-muted mt-1">Note: {{ r.admin_note }}</div>{% endif %}
 

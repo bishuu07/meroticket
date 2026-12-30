@@ -16,7 +16,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.db.models.functions import Greatest
 from django.urls import reverse
 from django.utils import timezone
@@ -1224,6 +1224,63 @@ def cleanup_event_files(event):
     event.files_cleaned_at = timezone.now()
     event.save(update_fields=["files_cleaned_at"])
     return usage
+
+
+# ---------------------------------------------------------------------------
+# Deleting an event (organizer). Only events that never had an order: anything with a payment
+# attempt, a ticket or an offline batch must be cancelled / hidden instead, so tickets, money
+# records, settlements and reports are never lost.
+# ---------------------------------------------------------------------------
+def events_with_history(event_ids):
+    """The ids (of `event_ids`) that have any order, ticket or offline QR batch."""
+    from .models import OfflineBatch
+    ids = set(event_ids)
+    if not ids:
+        return set()
+    found = set(PaymentOrder.objects.filter(items__ticket_type__event_id__in=ids)
+                .values_list("items__ticket_type__event_id", flat=True))
+    found |= set(PaymentOrder.objects.filter(ticket_type__event_id__in=ids).values_list("ticket_type__event_id", flat=True))
+    found |= set(Ticket.objects.filter(ticket_type__event_id__in=ids).values_list("ticket_type__event_id", flat=True))
+    found |= set(OfflineBatch.objects.filter(event_id__in=ids).values_list("event_id", flat=True))
+    return found & ids
+
+
+def event_delete_blockers(event):
+    """Why this event cannot be deleted ([] = it can)."""
+    from .models import OfflineBatch
+    reasons = []
+    orders = PaymentOrder.objects.filter(Q(items__ticket_type__event=event) | Q(ticket_type__event=event)).distinct()
+    if orders.exists():
+        reasons.append(f"{orders.count()} order(s) were placed for it (including unpaid or abandoned checkouts).")
+    tickets = Ticket.objects.filter(ticket_type__event=event)
+    if tickets.exists():
+        reasons.append(f"{tickets.count()} ticket(s) were issued for it.")
+    if OfflineBatch.objects.filter(event=event).exists():
+        reasons.append("Offline QR tickets were generated for it.")
+    return reasons
+
+
+def delete_event(event):
+    """Permanently delete an event that has no history, with its images and design files.
+    Raises OrderError when it has orders/tickets (checked again under a row lock)."""
+    from .models import Event, EventImage, TicketDesign
+    with transaction.atomic():
+        event = Event.objects.select_for_update().get(pk=event.pk)
+        reasons = event_delete_blockers(event)
+        if reasons:
+            raise OrderError("This event cannot be deleted: " + " ".join(reasons))
+        files = [event.image] + [i.image for i in EventImage.objects.filter(event=event)] + \
+                [d.image for d in TicketDesign.objects.filter(event=event)]
+        name = event.name
+        event.delete()   # cascades: ticket types, price phases, images, designs, coupons, wishlist, reviews
+    for f in files:      # after the commit: a failed delete must not leave orphan rows pointing at missing files
+        if f and f.name:
+            try:
+                f.storage.delete(f.name)
+            except Exception:  # noqa: BLE001
+                logger.warning("Delete event %s: could not delete file %s", name, f.name)
+    logger.info("Event deleted by organizer: %s", name)
+    return name
 
 
 # ---------------------------------------------------------------------------

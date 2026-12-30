@@ -95,6 +95,8 @@ urlpatterns = [
     path("organizer/events/<int:pk>/images/<int:image_id>/delete/", org.event_image_delete,
          name="organizer_event_image_delete"),
     path("organizer/events/<int:pk>/cancel/", org.event_cancel, name="organizer_event_cancel"),
+    path("organizer/events/<int:pk>/delete/", org.event_delete, name="organizer_event_delete"),
+    path("organizer/events/<int:pk>/visibility/", org.event_visibility, name="organizer_event_visibility"),
     path("organizer/events/<int:pk>/attendees/", org.attendees, name="organizer_attendees"),
     path("organizer/events/<int:pk>/settlement/", org.settlement, name="organizer_settlement"),
     path("organizer/events/<int:pk>/report/", org.event_report_view, name="organizer_event_report"),

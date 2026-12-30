@@ -24,6 +24,7 @@
             {% elif e.status == 'rejected' %}<span class="tag tag-danger" title="{{ e.rejection_reason }}">Rejected</span>
             {% elif e.status == 'cancelled' %}<span class="tag tag-muted">Cancelled</span>
             {% else %}<span class="tag tag-muted">Draft</span>{% endif %}
+            {% if not e.active %}<br><span class="tag tag-muted mt-1" title="Not shown on the website"><i class="bi bi-eye-slash"></i> Hidden</span>{% endif %}
           </td>
           <td>{{ e.tickets_sold|default:0 }}</td>
           <td class="small">{{ e.effective_commission|floatformat:-2 }}%<br><span class="text-muted">{% if e.commission_source == 'event' %}agreed for this event{% else %}your rate{% endif %}</span></td>
@@ -33,7 +34,9 @@
             {% if e.status != 'cancelled' and not e.is_completed %}<a href="{% url 'organizer_event_edit' e.pk %}" class="btn btn-sm btn-light" title="Edit"><i class="bi bi-pencil"></i></a>{% endif %}
             <a href="{% url 'organizer_attendees' e.pk %}" class="btn btn-sm btn-light" title="Attendees"><i class="bi bi-people"></i></a>
             <a href="{% url 'organizer_event_notify' e.pk %}" class="btn btn-sm btn-light" title="Notify attendees"><i class="bi bi-megaphone"></i></a>
-            {% if e.status != 'cancelled' %}<a href="{% url 'organizer_event_cancel' e.pk %}" class="btn btn-sm btn-light text-danger" title="Cancel event"><i class="bi bi-x-octagon"></i></a>{% endif %}
+            {% if e.status != 'cancelled' and not e.is_completed %}<form method="post" action="{% url 'organizer_event_visibility' e.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-light" title="{% if e.active %}Hide from website{% else %}Show on website{% endif %}"><i class="bi {% if e.active %}bi-eye-slash{% else %}bi-eye{% endif %}"></i></button></form>{% endif %}
+            {% if e.status != 'cancelled' and not e.can_delete %}<a href="{% url 'organizer_event_cancel' e.pk %}" class="btn btn-sm btn-light text-danger" title="Cancel event"><i class="bi bi-x-octagon"></i></a>{% endif %}
+            {% if e.can_delete %}<a href="{% url 'organizer_event_delete' e.pk %}" class="btn btn-sm btn-light text-danger" title="Delete event (no orders yet)"><i class="bi bi-trash"></i></a>{% endif %}
           </td>
         </tr>
       {% empty %}

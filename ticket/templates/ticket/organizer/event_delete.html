@@ -1,0 +1,35 @@
+{% extends "ticket/organizer/_base.html" %}
+{% block title %}Delete {{ event.name }}{% endblock %}
+{% block org_content %}
+<h1 class="section-title mb-3">Delete event</h1>
+<div class="mt-card mt-card-body" style="max-width:640px">
+  {% if blockers %}
+    <div class="alert alert-warning"><i class="bi bi-shield-lock me-1"></i> <strong>{{ event.name }}</strong> cannot be deleted because:
+      <ul class="mb-0 mt-2">{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+    </div>
+    <p class="small text-muted">Events with orders are kept so tickets, payments, reports and payouts stay correct. Instead you can:</p>
+    <div class="d-flex flex-wrap gap-2">
+      {% if event.status != 'cancelled' and not event.is_completed %}
+        {% if event.active %}
+          <form method="post" action="{% url 'organizer_event_visibility' event.pk %}">{% csrf_token %}<button class="btn btn-outline-dark"><i class="bi bi-eye-slash me-1"></i> Hide from website</button></form>
+        {% endif %}
+        <a href="{% url 'organizer_event_cancel' event.pk %}" class="btn btn-outline-danger"><i class="bi bi-x-octagon me-1"></i> Cancel event &amp; notify ticket holders</a>
+      {% endif %}
+      <a href="{% url 'organizer_events' %}" class="btn btn-link text-dark">Go back</a>
+    </div>
+  {% else %}
+    <div class="alert alert-danger"><i class="bi bi-trash me-1"></i> This permanently deletes <strong>{{ event.name }}</strong> with its ticket types, price phases,
+      images, ticket designs and coupons. Nobody has ordered tickets for it yet. <strong>This cannot be undone.</strong></div>
+    <form method="post" novalidate autocomplete="off">
+      {% csrf_token %}
+      <label class="form-label" for="id_confirm_name">Type the event name to confirm: <strong>{{ event.name }}</strong></label>
+      <input type="text" name="confirm_name" id="id_confirm_name" class="form-control {% if error %}is-invalid{% endif %}" required>
+      {% if error %}<div class="invalid-feedback d-block">{{ error }}</div>{% endif %}
+      <div class="mt-3">
+        <button class="btn btn-danger"><i class="bi bi-trash me-1"></i> Delete event</button>
+        <a href="{% url 'organizer_events' %}" class="btn btn-link text-dark">Go back</a>
+      </div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

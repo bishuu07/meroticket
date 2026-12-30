@@ -20,6 +20,7 @@ from ..models import Coupon, Event, EventImage, GateStaff, OfflineBatch, Organiz
 from ..services import (
     broadcast_to_attendees, cancel_event, finish_money, money_aggregates, money_totals, notify, offline_breakdown,
     offline_breakdown_csv, offline_summary, event_settlement, event_report, reschedule_event, reset_seat_alerts,
+    OrderError, delete_event, event_delete_blockers, events_with_history,
 )
 from .. import phases as price_phases
 
@@ -106,9 +107,49 @@ def dashboard(request):
 
 @organizer_required
 def event_list(request):
-    events = request.organizer.events.select_related("organizer").annotate(
-        tickets_sold=Sum("ticket_types__sold")).order_by("-date")
+    events = list(request.organizer.events.select_related("organizer").annotate(
+        tickets_sold=Sum("ticket_types__sold")).order_by("-date"))
+    with_history = events_with_history([e.pk for e in events])
+    for e in events:
+        e.can_delete = e.pk not in with_history
     return render(request, "ticket/organizer/events.html", {"events": events, "nav": "events"})
+
+
+@organizer_required
+def event_delete(request, pk):
+    """Delete an event that never had an order. Anything with sales is cancelled or hidden instead."""
+    event = _own_event(request, pk)
+    blockers = event_delete_blockers(event)
+    error = ""
+    if request.method == "POST" and not blockers:
+        typed = " ".join((request.POST.get("confirm_name") or "").split()).casefold()
+        if typed != " ".join(event.name.split()).casefold():
+            error = "The name you typed does not match the event name."
+        else:
+            try:
+                name = delete_event(event)
+            except OrderError as exc:          # an order arrived meanwhile
+                messages.error(request, str(exc))
+                return redirect("organizer_event_delete", pk=pk)
+            messages.success(request, f"\u201c{name}\u201d was deleted.")
+            return redirect("organizer_events")
+    return render(request, "ticket/organizer/event_delete.html",
+                  {"event": event, "blockers": blockers, "error": error, "nav": "events"})
+
+
+@organizer_required
+@require_POST
+def event_visibility(request, pk):
+    """Hide an event from the website (or show it again). Tickets, orders and scanning keep working."""
+    event = _own_event(request, pk)
+    event.active = not event.active
+    event.save(update_fields=["active"])
+    if event.active:
+        messages.success(request, f"\u201c{event.name}\u201d is shown on the website again"
+                                  + ("." if event.status == Event.STATUS_APPROVED else " once it is approved."))
+    else:
+        messages.success(request, f"\u201c{event.name}\u201d is hidden from the website. Sold tickets still work at the gate.")
+    return redirect("organizer_events")
 
 
 def _save_gallery(request, event):

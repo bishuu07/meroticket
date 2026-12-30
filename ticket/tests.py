@@ -1765,6 +1765,80 @@ class GateStaffTests(Base):
 
 
 # ---------------------------------------------------------------------------
+# Organizer: delete events without orders, hide events with sales
+# ---------------------------------------------------------------------------
+class OrganizerEventDeleteTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.org = Organizer.objects.create(
+            user=User.objects.create_user("org@example.com", "org@example.com", "pw-12345678!"),
+            company_name="Rock Co", approved=True)
+        Event.objects.filter(pk=self.event.pk).update(organizer=self.org)
+        self.client.force_login(self.org.user)
+
+    def delete(self, name, event=None):
+        return self.client.post(reverse("organizer_event_delete", args=[(event or self.event).pk]), {"confirm_name": name})
+
+    def test_event_without_orders_can_be_deleted_after_typing_its_name(self):
+        r = self.client.get(reverse("organizer_events"))
+        self.assertContains(r, reverse("organizer_event_delete", args=[self.event.pk]))
+        r = self.delete("Wrong name")
+        self.assertContains(r, "does not match")
+        self.assertTrue(Event.objects.filter(pk=self.event.pk).exists())
+        r = self.delete("  rock   night ")                    # case / spaces do not matter
+        self.assertRedirects(r, reverse("organizer_events"), fetch_redirect_response=False)
+        self.assertFalse(Event.objects.filter(pk=self.event.pk).exists())
+        self.assertFalse(TicketType.objects.filter(pk__in=[self.vip.pk, self.gold.pk]).exists())
+
+    def test_abandoned_unpaid_order_blocks_delete(self):
+        create_order(lines=[(self.gold, 1, self.gold.price)], name="A", phone="9800000000", email="a@x.com")
+        r = self.client.get(reverse("organizer_events"))
+        self.assertNotContains(r, reverse("organizer_event_delete", args=[self.event.pk]))
+        self.assertContains(r, reverse("organizer_event_cancel", args=[self.event.pk]))
+        r = self.client.get(reverse("organizer_event_delete", args=[self.event.pk]))
+        self.assertContains(r, "cannot be deleted")
+        self.assertContains(r, "Hide from website")
+        self.delete("Rock Night")                                  # a direct POST is refused too
+        self.assertTrue(Event.objects.filter(pk=self.event.pk).exists())
+
+    def test_paid_tickets_block_delete(self):
+        self.make_paid_order(qty=1)
+        self.delete("Rock Night")
+        self.assertTrue(Event.objects.filter(pk=self.event.pk).exists())
+        self.assertEqual(Ticket.objects.filter(ticket_type__event=self.event).count(), 1)
+
+    def test_order_arriving_meanwhile_is_caught(self):
+        from .services import OrderError, delete_event
+        create_order(lines=[(self.gold, 1, self.gold.price)], name="A", phone="9800000000", email="a@x.com")
+        with self.assertRaises(OrderError):
+            delete_event(self.event)
+        self.assertTrue(Event.objects.filter(pk=self.event.pk).exists())
+
+    def test_cannot_delete_or_hide_another_organizers_event(self):
+        other = Organizer.objects.create(
+            user=User.objects.create_user("o2@example.com", "o2@example.com", "pw-12345678!"),
+            company_name="Jazz Co", approved=True)
+        self.client.force_login(other.user)
+        self.assertEqual(self.delete("Rock Night").status_code, 404)
+        self.assertEqual(self.client.post(reverse("organizer_event_visibility", args=[self.event.pk])).status_code, 404)
+        self.assertTrue(Event.objects.get(pk=self.event.pk).active)
+
+    def test_hide_and_show_event_with_sales(self):
+        order, tickets = self.make_paid_order(qty=1)
+        self.client.post(reverse("organizer_event_visibility", args=[self.event.pk]))
+        self.event.refresh_from_db()
+        self.assertFalse(self.event.active)
+        self.assertContains(self.client.get(reverse("organizer_events")), "Hidden")
+        self.assertEqual(self.client.get(self.event.get_absolute_url()).status_code, 200)   # organizer preview
+        anon = Client()
+        self.assertEqual(anon.get(self.event.get_absolute_url()).status_code, 404)        # public: gone
+        self.assertEqual(anon.get(order.get_absolute_url()).status_code, 200)              # buyers keep tickets
+        self.client.post(reverse("organizer_event_visibility", args=[self.event.pk]))
+        self.event.refresh_from_db()
+        self.assertTrue(self.event.active)
+
+
+# ---------------------------------------------------------------------------
 # Inactivity logout (8 minutes)
 # ---------------------------------------------------------------------------
 class SessionTimeoutTests(Base):
