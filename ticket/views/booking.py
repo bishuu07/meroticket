@@ -1,11 +1,16 @@
 import base64
 import json
 import logging
+from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 
 from django.contrib import messages
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.core import signing
+from django.core.cache import cache
+from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -25,7 +30,7 @@ from ..payments import (
 from ..reconcile import check_order_payment, record_gateway_success
 from ..services import (
     LOGO_PNG, OrderError, _brand_bytes, build_lines, create_order, ensure_hold, log_payment, price_lines, transfer_ticket,
-    qr_png_bytes, render_tickets_pdf, send_tickets_email,
+    qr_png_bytes, render_tickets_pdf, send_mail_safe, send_tickets_email,
 )
 
 logger = logging.getLogger("ticket")
@@ -611,22 +616,175 @@ def download_ticket_png(request, ticket_id):
 # ---------------------------------------------------------------------------
 # Self-service: find a booking / resend tickets
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Find my booking (guests). Email and phone are not secret (friends know them), so they never
+# show bookings directly: we email a link to the address on the order. The payment transaction
+# ID only the payer has (Khalti / FonePay app, bank SMS) opens the booking directly, which also
+# helps when the email and phone were both mistyped at checkout.
+# ---------------------------------------------------------------------------
+FIND_LINK_SALT = "find-booking"
+FIND_LINK_MAX_AGE = 30 * 60          # the emailed link works for 30 minutes
+FIND_LIMITS = {                      # (attempts, seconds)
+    "contact_ip": (10, 3600),        # link requests from one visitor
+    "contact_target": (3, 3600),     # links sent to one email / phone (no inbox flooding)
+    "txn_ip": (10, 3600),            # transaction-ID guesses from one visitor
+}
+
+
+def _over_limit(kind, key):
+    """Count one attempt; True when the limit for this kind/key is exceeded."""
+    limit, window = FIND_LIMITS[kind]
+    k = f"findbk:{kind}:{key}"
+    if cache.add(k, 1, window):
+        return False
+    try:
+        return cache.incr(k) > limit
+    except ValueError:               # expired between add() and incr()
+        cache.set(k, 1, window)
+        return False
+
+
+# Only bookings for events that are still to come (or happening now) are shown: past tickets are
+# not needed and showing them would only expose more of the customer's history.
+FIND_ACTIVE_GRACE = timedelta(hours=6)       # after the end time, people may still be at the venue
+FIND_NO_END_GRACE = timedelta(hours=12)      # events without an end time: counted from the start
+
+
+def _active_events():
+    now = timezone.now()
+    return Event.objects.filter(Q(end_date__gte=now - FIND_ACTIVE_GRACE) |
+                                Q(end_date__isnull=True, date__gte=now - FIND_NO_END_GRACE))
+
+
+def _selectable_events():
+    """The events a customer can pick on Find my booking (public anyway: they are on the website)."""
+    return _active_events().filter(active=True, status=Event.STATUS_APPROVED).order_by("date")
+
+
+def _orders_for_events(qs, event_id=None):
+    events = _active_events()
+    if event_id:
+        events = events.filter(pk=event_id)
+    ids = list(events.values_list("pk", flat=True))
+    return qs.filter(Q(items__ticket_type__event_id__in=ids) | Q(ticket_type__event_id__in=ids)).distinct()
+
+
+def _visitor(request):
+    return request.META.get("REMOTE_ADDR") or "unknown"
+
+
+def _heal(orders):
+    for o in orders:  # quietly issue tickets for any payment that never got confirmed
+        if not o.is_verified and o.status == PaymentOrder.STATUS_PENDING and o.has_gateway_attempt:
+            check_order_payment(o)
+            o.refresh_from_db()
+    return orders
+
+
+def _send_find_links(request, emails, event=None):
+    links = []
+    for email in emails:
+        token = signing.dumps({"e": email, "ev": event.pk if event else None}, salt=FIND_LINK_SALT)
+        links.append((email, request.build_absolute_uri(reverse("find_booking_results", args=[token]))))
+
+    def send():
+        for email, link in links:
+            send_mail_safe(
+                "Your MeroTicket bookings",
+                "Hello,\n\nSomeone (hopefully you) asked to see the MeroTicket bookings made with this email"
+                + (f" for {event.name}" if event else " for upcoming events") + ".\n\n"
+                f"Open your bookings (the link works for {FIND_LINK_MAX_AGE // 60} minutes):\n{link}\n\n"
+                "If you did not ask for this, ignore this email. Your tickets stay safe: "
+                "nobody can see them without this link.\n\nMeroTicket",
+                [email])
+
+    if getattr(settings, "FIND_BOOKING_ASYNC", True):
+        import threading
+        threading.Thread(target=send, daemon=True).start()   # same response time whether or not we found any
+    else:
+        send()
+
+
 def find_booking(request):
-    """Guests can find their orders with the email + phone used at checkout."""
-    orders = None
-    email = (request.POST.get("email") or "").strip()
-    phone = (request.POST.get("phone") or "").strip().replace(" ", "").replace("-", "")
-    if request.method == "POST":
-        if not email or not phone:
-            messages.error(request, "Enter both the email and the phone number you used when booking.")
+    mode = request.POST.get("mode") or request.GET.get("mode") or "contact"
+    ctx = {"mode": mode, "contact": "", "txn": "", "amount": "", "events": _selectable_events(), "event_id": ""}
+    if request.method != "POST":
+        return render(request, "ticket/find_booking.html", ctx)
+
+    if mode == "txn":
+        txn = (request.POST.get("txn") or "").strip().replace(" ", "")
+        raw = (request.POST.get("amount") or "").strip().lower().replace(",", "").replace("rs.", "").replace("rs", "")
+        ctx.update(txn=txn, amount=request.POST.get("amount") or "")
+        try:
+            amount = Decimal(raw.strip())
+        except ArithmeticError:
+            amount = None
+        if not txn or amount is None:
+            messages.error(request, "Enter the transaction ID and the amount you paid.")
+        elif _over_limit("txn_ip", _visitor(request)):
+            messages.error(request, "Too many attempts. Please try again in an hour, or contact us.")
         else:
-            orders = list(PaymentOrder.objects.filter(email__iexact=email, phone__endswith=phone[-10:])
-                          .order_by("-created_at")[:20])
-            for o in orders:  # quietly heal any payment that never got confirmed
-                if not o.is_verified and o.status == PaymentOrder.STATUS_PENDING and o.has_gateway_attempt:
-                    check_order_payment(o)
-                    o.refresh_from_db()
-    return render(request, "ticket/find_booking.html", {"orders": orders, "email": email, "phone": phone})
+            orders = [o for o in PaymentOrder.objects.filter(
+                          Q(transaction_id__iexact=txn) |
+                          Q(payment_logs__event="confirmed", payment_logs__reference__iexact=txn)).distinct()
+                      if abs(Decimal(o.amount_due) - amount) < 1]
+            if len(orders) == 1:
+                return redirect(orders[0].get_absolute_url())
+            if orders:
+                ctx["orders"] = orders
+            else:
+                messages.error(request, "No paid booking matches this transaction ID and amount. If you paid in the "
+                                        "last few minutes, wait 5 minutes and try again. Still stuck? Contact us "
+                                        "with a screenshot of the payment.")
+        return render(request, "ticket/find_booking.html", ctx)
+
+    contact = (request.POST.get("contact") or "").strip()
+    ctx["contact"] = contact
+    event = None
+    event_raw = (request.POST.get("event") or "").strip()
+    if event_raw:
+        event = _selectable_events().filter(pk=event_raw).first() if event_raw.isdigit() else None
+        if event is None:
+            messages.error(request, "Choose an upcoming event from the list.")
+            return render(request, "ticket/find_booking.html", ctx)
+        ctx["event_id"], ctx["event"] = event.pk, event
+    digits = "".join(ch for ch in contact if ch.isdigit())
+    if "@" in contact:
+        target, query = contact.lower(), Q(email__iexact=contact)
+    elif len(digits) >= 10:
+        target, query = digits[-10:], Q(phone__endswith=digits[-10:])
+    else:
+        messages.error(request, "Enter the email or the 10-digit phone number you used when booking.")
+        return render(request, "ticket/find_booking.html", ctx)
+    if _over_limit("contact_ip", _visitor(request)):
+        messages.error(request, "Too many attempts. Please try again in an hour, or contact us.")
+        return render(request, "ticket/find_booking.html", ctx)
+    if not _over_limit("contact_target", target):
+        matches = _orders_for_events(PaymentOrder.objects.filter(query), event.pk if event else None)
+        emails = sorted({e.strip().lower() for e in matches.exclude(email__isnull=True).exclude(email="")
+                         .values_list("email", flat=True)[:200]})
+        if emails:   # nothing upcoming = no email (past bookings are not sent)
+            _send_find_links(request, emails[:5], event)
+    # Same answer whether or not anything was found, so the page reveals nothing about anyone.
+    ctx["sent"] = True
+    return render(request, "ticket/find_booking.html", ctx)
+
+
+def find_booking_results(request, token):
+    try:
+        data = signing.loads(token, salt=FIND_LINK_SALT, max_age=FIND_LINK_MAX_AGE)
+        email, event_id = data["e"], data.get("ev")
+    except signing.SignatureExpired:
+        messages.error(request, "This link has expired. Ask for a new one below.")
+        return redirect("find_booking")
+    except (signing.BadSignature, KeyError, TypeError):
+        messages.error(request, "This link is not valid. Ask for a new one below.")
+        return redirect("find_booking")
+    orders = _orders_for_events(PaymentOrder.objects.filter(email__iexact=email), event_id)
+    orders = _heal(list(orders.order_by("-created_at")[:30]))
+    return render(request, "ticket/find_booking.html", {
+        "mode": "results", "orders": orders, "email": email,
+        "event": Event.objects.filter(pk=event_id).first() if event_id else None})
 
 
 @require_POST

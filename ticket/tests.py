@@ -693,8 +693,11 @@ class PaymentSafetyTests(Base):
 
     def test_find_booking_and_admin_panel(self):
         order, _ = self.make_paid_order(qty=1)
-        r = self.client.post(reverse("find_booking"), {"email": "RAM@example.com", "phone": "9800000000"})
-        self.assertContains(r, order.purchase_order_id)
+        with self.settings(FIND_BOOKING_ASYNC=False):
+            r = self.client.post(reverse("find_booking"), {"contact": "RAM@example.com"})
+        self.assertNotContains(r, order.purchase_order_id)          # never shown directly
+        link = re.search(r"http://testserver(/find-booking/open/\S+)", mail.outbox[-1].body).group(1)
+        self.assertContains(self.client.get(link), order.purchase_order_id)
         admin = User.objects.create_superuser("adm", "adm@x.com", "pw")
         self.client.force_login(admin)
         from .services import flag_attention
@@ -706,6 +709,128 @@ class PaymentSafetyTests(Base):
         self.client.post(reverse("panel_action", args=["order", order.pk, "resolve"]), {"note": "refunded"})
         order.refresh_from_db()
         self.assertFalse(order.needs_attention)
+
+
+@override_settings(FIND_BOOKING_ASYNC=False)
+class FindBookingTests(Base):
+    """Email/phone are not secret, so they only trigger an emailed link; the payment transaction ID
+    (only the payer has it) opens the booking directly."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+        self.order, _ = self.make_paid_order(qty=1)          # email ram@example.com, phone 9800000000, txn TX1
+
+    def ask(self, contact):
+        mail.outbox.clear()
+        return self.client.post(reverse("find_booking"), {"contact": contact})
+
+    def link(self):
+        return re.search(r"http://testserver(/find-booking/open/\S+)", mail.outbox[-1].body).group(1)
+
+    def test_friend_who_knows_email_and_phone_sees_nothing(self):
+        for contact in ("ram@example.com", "98-0000-0000"):
+            r = self.ask(contact)
+            self.assertContains(r, "Check your email")
+            self.assertNotContains(r, self.order.purchase_order_id)
+            self.assertNotContains(r, self.order.get_absolute_url())
+            self.assertEqual(mail.outbox[-1].to, ["ram@example.com"])   # link goes to the owner's inbox only
+
+    def test_unknown_contact_gets_the_same_answer_and_no_email(self):
+        r = self.ask("nobody@example.com")
+        self.assertContains(r, "Check your email")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_emailed_link_opens_bookings_and_expires(self):
+        self.ask("RAM@example.com")
+        link = self.link()
+        r = self.client.get(link)
+        self.assertContains(r, self.order.purchase_order_id)
+        self.assertContains(r, self.order.get_absolute_url())
+        with mock.patch("ticket.views.booking.FIND_LINK_MAX_AGE", -1):
+            r = self.client.get(link, follow=True)
+        self.assertContains(r, "expired")
+        r = self.client.get(link[:-3] + "xyz/", follow=True)                 # tampered
+        self.assertContains(r, "not valid")
+
+    def test_transaction_id_and_amount_open_the_booking(self):
+        r = self.client.post(reverse("find_booking"), {"mode": "txn", "txn": " tx1 ", "amount": "Rs 3,000"})
+        self.assertRedirects(r, self.order.get_absolute_url(), fetch_redirect_response=False)
+
+    def test_transaction_id_with_wrong_amount_is_refused(self):
+        r = self.client.post(reverse("find_booking"), {"mode": "txn", "txn": "TX1", "amount": "500"})
+        self.assertContains(r, "No paid booking matches")
+        self.assertNotContains(r, self.order.get_absolute_url())
+
+    def test_transaction_id_logged_by_gateway_also_works(self):
+        from .services import log_payment
+        log_payment(self.order, "fonepay", "confirmed", "FP-TRACE-778", "paid")
+        r = self.client.post(reverse("find_booking"), {"mode": "txn", "txn": "FP-TRACE-778", "amount": "3000"})
+        self.assertRedirects(r, self.order.get_absolute_url(), fetch_redirect_response=False)
+
+    def test_transaction_id_guessing_is_limited(self):
+        for i in range(10):
+            self.client.post(reverse("find_booking"), {"mode": "txn", "txn": f"GUESS{i}", "amount": "3000"})
+        r = self.client.post(reverse("find_booking"), {"mode": "txn", "txn": "TX1", "amount": "3000"})
+        self.assertContains(r, "Too many attempts")                        # even the right one, once blocked
+
+    def test_owner_inbox_is_not_flooded(self):
+        for _ in range(5):
+            self.ask("ram@example.com")
+        self.ask("ram@example.com")
+        self.assertEqual(len(mail.outbox), 0)                              # 3 per hour per email
+
+    # --- Only upcoming events -----------------------------------------------------------------
+    def _event_order(self, name, start, end=None):
+        ev = Event.objects.create(name=name, image="event_images/x.jpg", date=start, end_date=end,
+                                  location="Kathmandu", category=self.cat, status=Event.STATUS_APPROVED)
+        tt = TicketType.objects.create(event=ev, name="GA", price=Decimal("700"), limit=10,
+                                       valid_from=start - timedelta(days=30), valid_until=start + timedelta(days=1))
+        order = create_order(lines=[(tt, 1, tt.price)], name="Ram", phone="9800000000",
+                             email="ram@example.com", user=self.user)
+        finalize_order(order.pk, f"TX-{ev.pk}", {}, payment_method="khalti")
+        return ev, PaymentOrder.objects.get(pk=order.pk)
+
+    def test_past_event_bookings_are_hidden(self):
+        now = timezone.now()
+        _, past = self._event_order("Old Show", now - timedelta(days=30), now - timedelta(days=30, hours=-3))
+        _, today = self._event_order("Tonight Show", now - timedelta(hours=2))          # started, no end time
+        self.ask("ram@example.com")
+        r = self.client.get(self.link())
+        self.assertContains(r, self.order.purchase_order_id)            # Rock Night, in 10 days
+        self.assertContains(r, today.purchase_order_id)                 # still on: people are at the gate
+        self.assertNotContains(r, past.purchase_order_id)
+        self.assertNotContains(r, "Old Show")
+
+    def test_only_past_bookings_means_no_email(self):
+        now = timezone.now()
+        _, past = self._event_order("Old Show", now - timedelta(days=30))
+        PaymentOrder.objects.filter(pk=self.order.pk).update(email="other@example.com")
+        r = self.ask("ram@example.com")
+        self.assertContains(r, "Check your email")                     # same answer as always
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_choose_one_event(self):
+        ev2, other = self._event_order("Jazz Eve", timezone.now() + timedelta(days=3))
+        r = self.client.get(reverse("find_booking"))
+        self.assertContains(r, "All my upcoming events")
+        self.assertContains(r, "Jazz Eve")
+        mail.outbox.clear()
+        self.client.post(reverse("find_booking"), {"contact": "9800000000", "event": ev2.pk})
+        self.assertIn("for Jazz Eve", mail.outbox[-1].body)
+        r = self.client.get(self.link())
+        self.assertContains(r, other.purchase_order_id)
+        self.assertNotContains(r, self.order.purchase_order_id)          # Rock Night not listed
+
+    def test_past_or_unknown_event_cannot_be_chosen(self):
+        past, _ = self._event_order("Old Show", timezone.now() - timedelta(days=30))
+        self.assertNotContains(self.client.get(reverse("find_booking")), "Old Show")
+        for bad in (past.pk, 99999, "abc"):
+            mail.outbox.clear()
+            r = self.client.post(reverse("find_booking"), {"contact": "ram@example.com", "event": bad})
+            self.assertContains(r, "Choose an upcoming event")
+            self.assertEqual(len(mail.outbox), 0)
 
 
 class ScannerManualEntryTests(Base):

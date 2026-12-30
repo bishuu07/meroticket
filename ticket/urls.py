@@ -72,6 +72,7 @@ urlpatterns = [
     path("orders/<uuid:public_id>/status/", views.order_status, name="order_status"),
     path("orders/<uuid:public_id>/resend/", views.resend_tickets, name="resend_tickets"),
     path("find-booking/", views.find_booking, name="find_booking"),
+    path("find-booking/open/<str:token>/", views.find_booking_results, name="find_booking_results"),
     path("khalti/callback/", views.khalti_callback, name="khalti_callback"),
     path("check-fonepay-status/", views.check_fonepay_qr_status, name="check_fonepay_qr_status"),
 
