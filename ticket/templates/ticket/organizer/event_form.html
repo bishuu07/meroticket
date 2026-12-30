@@ -250,7 +250,10 @@
         th.dataset.k = c.k;
         th.className = "ph-price";
         head.insertBefore(th, head.querySelector(".ph-del"));
+        // Only rows that lack this ticket's cell: rows built by addRow() already have one, and a
+        // second, empty cell with the same name would win on submit and wipe the typed price.
         body.querySelectorAll("tr").forEach(function (tr) {
+          if (tr.querySelector('td.ph-price[data-k="' + c.k + '"]')) return;
           tr.insertBefore(priceCell(tr.dataset.row, c.k, "", "", 0), tr.querySelector(".ph-del"));
         });
       }
